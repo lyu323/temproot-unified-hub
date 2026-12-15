@@ -5,16 +5,14 @@ import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
-import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
+import android.graphics.Typeface;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
-import android.os.Handler;
 import android.text.InputType;
 import android.util.TypedValue;
-import android.view.Gravity;
 import android.view.View;
 import android.widget.Button;
 import android.widget.EditText;
@@ -32,29 +30,24 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
- * 临时 Root 统一调度台
+ * 临时 Root 一键工具箱 v3.0.0
  *
- * 定位：把 GitHub 上的临时 root 提权工具做成统一中文入口 —— 内核串自查、
- * 按内核精确匹配推荐 loader、环境前置检测、官方仓库直达、风险规则说明。
+ * 把收集到的开源提权项目官方原包全部内置在 assets/loaders/，
+ * 自动读取本机内核串与机型，自动匹配该内核对应的 loader，
+ * 一键调起系统安装器安装内置原包，或一键启动已装 loader。
  *
- * 明确边界：本 APK 不包含、不内嵌、不重写任何内核漏洞利用代码或预编译 payload。
+ * 本 APK 不编写、不内嵌任何自行实现的内核漏洞利用代码。
  */
 public class MainActivity extends Activity {
 
     private static final String[] TABS = {
-            "设备自查", "匹配结果", "工具库", "环境检测", "风险规则", "索引", "关于"
+            "自动检测", "适配结果", "内置工具", "项目索引", "环境检测", "风险规则", "关于"
     };
-
-    private LinearLayout page;
-    private int current = 0;
-    private final List<Entry> db = new ArrayList<Entry>();
-    private String uname = "";
-    private String procVersion = "";
-    private String haystack = "";
-    private String lastQuery = "";
-    private List<Entry> lastMatches = new ArrayList<Entry>();
+    private static final String AUTHORITY = "com.lyu323.temproot.files";
 
     private static final int C_BG = Color.parseColor("#F5F7FA");
     private static final int C_CARD = Color.WHITE;
@@ -65,15 +58,35 @@ public class MainActivity extends Activity {
     private static final int C_WARN = Color.parseColor("#EF6C00");
     private static final int C_BAD = Color.parseColor("#C62828");
 
-    static class Entry {
+    private LinearLayout page;
+    private int current = 0;
+    private final List<DbEntry> db = new ArrayList<DbEntry>();
+    private final List<Loader> loaders = new ArrayList<Loader>();
+    private String uname = "", procVersion = "", brand = "", model = "";
+    private List<Loader> ranked = new ArrayList<Loader>();
+    private String manualQuery = "";
+
+    static class DbEntry {
         String brand, keys, tool, repo, cve, status, note;
+    }
+
+    static class Loader {
+        String file, cn, brands, keys, cve, pkg, pre, status, note;
+        long size;
         int score;
+        String reason = "";
+        boolean fixed = false;
+        boolean builtIn = false;
     }
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         try {
+            loadDb();
+            readDevice();
+            loadLoaders();
+            ranked = adapt();
             buildUi();
         } catch (Throwable t) {
             setContentView(fallback(t));
@@ -86,7 +99,7 @@ public class MainActivity extends Activity {
         l.setBackgroundColor(C_BG);
         l.setPadding(24, 40, 24, 24);
         TextView tv = new TextView(this);
-        tv.setText("界面初始化失败：" + t.getClass().getSimpleName() + "\n" + String.valueOf(t.getMessage()));
+        tv.setText("初始化失败：" + t.getClass().getSimpleName() + "\n" + String.valueOf(t.getMessage()));
         tv.setTextColor(C_BAD);
         tv.setTextSize(16);
         l.addView(tv);
@@ -94,9 +107,6 @@ public class MainActivity extends Activity {
     }
 
     private void buildUi() {
-        loadDb();
-        readDevice();
-
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(C_BG);
@@ -106,13 +116,13 @@ public class MainActivity extends Activity {
         head.setBackgroundColor(C_MAIN);
         head.setPadding(dp(16), dp(14), dp(16), dp(10));
         TextView title = new TextView(this);
-        title.setText("临时Root 统一调度台");
+        title.setText("临时Root 一键工具箱");
         title.setTextColor(Color.WHITE);
         title.setTextSize(20);
-        title.setTypeface(null, android.graphics.Typeface.BOLD);
+        title.setTypeface(null, Typeface.BOLD);
         head.addView(title);
         TextView sub = new TextView(this);
-        sub.setText("内核串自查 · loader 匹配 · 官方仓库直达 · v2.0.0");
+        sub.setText("自动检测 · 自动适配 · 内置 " + countBuiltIn() + " 个官方原包 · v3.0.0");
         sub.setTextColor(Color.parseColor("#BBDEFB"));
         sub.setTextSize(12);
         head.addView(sub);
@@ -120,7 +130,7 @@ public class MainActivity extends Activity {
 
         final LinearLayout tabRow = new LinearLayout(this);
         tabRow.setOrientation(LinearLayout.HORIZONTAL);
-        tabRow.setBackgroundColor(Color.parseColor("#FFFFFF"));
+        tabRow.setBackgroundColor(C_CARD);
         for (int i = 0; i < TABS.length; i++) {
             final int idx = i;
             Button b = new Button(this);
@@ -131,7 +141,7 @@ public class MainActivity extends Activity {
             b.setTextColor(i == 0 ? C_MAIN : C_SUB);
             b.setPadding(dp(12), dp(6), dp(12), dp(6));
             b.setOnClickListener(new View.OnClickListener() {
-                public void onClick(View v) { select(idx, tabRow); }
+                public void onClick(View v) { select(idx); }
             });
             tabRow.addView(b);
         }
@@ -146,37 +156,39 @@ public class MainActivity extends Activity {
         ScrollView sv = new ScrollView(this);
         sv.setFillViewport(true);
         sv.addView(page);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f);
-        root.addView(sv, lp);
+        root.addView(sv, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
         setContentView(root);
-        select(0, tabRow);
+        select(0);
     }
 
-    private void select(int idx, LinearLayout tabRow) {
+    private void select(int idx) {
         current = idx;
-        for (int i = 0; i < tabRow.getChildCount(); i++) {
-            Button b = (Button) tabRow.getChildAt(i);
-            b.setTextColor(i == idx ? C_MAIN : C_SUB);
-            b.setTypeface(null, i == idx ? android.graphics.Typeface.BOLD : android.graphics.Typeface.NORMAL);
-        }
+        try {
+            LinearLayout tabRow = tabs();
+            for (int i = 0; i < tabRow.getChildCount(); i++) {
+                Button b = (Button) tabRow.getChildAt(i);
+                b.setTextColor(i == idx ? C_MAIN : C_SUB);
+                b.setTypeface(null, i == idx ? Typeface.BOLD : Typeface.NORMAL);
+            }
+        } catch (Throwable ignored) {}
         page.removeAllViews();
         try {
-            if (idx == 0) pageDevice();
-            else if (idx == 1) pageMatch();
-            else if (idx == 2) pageLibrary();
-            else if (idx == 3) pageEnv();
-            else if (idx == 4) pageRisk();
-            else if (idx == 5) pageIndex();
+            if (idx == 0) pageDetect();
+            else if (idx == 1) pageAdapt();
+            else if (idx == 2) pageBuiltIn();
+            else if (idx == 3) pageIndex();
+            else if (idx == 4) pageEnv();
+            else if (idx == 5) pageRisk();
             else pageAbout();
         } catch (Throwable t) {
             page.addView(label("页面加载失败：" + t.getClass().getSimpleName(), 14, C_BAD));
         }
     }
 
-    // ---------- 页 0：设备自查 ----------
-    private void pageDevice() {
-        card("当前设备信息", null);
+    // ---------- 0 自动检测 ----------
+    private void pageDetect() {
+        card("本机自动检测结果", "全部在本地读取，不联网、不上传。", 12, C_SUB);
         kv("品牌 / 厂商", Build.BRAND + " / " + Build.MANUFACTURER);
         kv("机型", Build.MODEL + " (" + Build.DEVICE + ")");
         kv("Android", Build.VERSION.RELEASE + "  API " + Build.VERSION.SDK_INT);
@@ -185,103 +197,122 @@ public class MainActivity extends Activity {
         kv("uname -r", uname.isEmpty() ? "读取失败" : uname);
         card("/proc/version", procVersion.isEmpty() ? "读取失败" : procVersion, 11, C_SUB);
 
-        card("怎么对表", "临时 root 不认机型名，认 uname -r 的完整内核串。\n"
-                + "同一款手机换固件就换一条利用链，必须连 -abogki…-4k 这类后缀一起对上。\n"
-                + "对不上就别硬来，尤其不要为了凑内核去乱降级。", 13, C_TEXT);
+        int[] k = kernel();
+        String branch = k[0] + "." + k[1];
+        String fix = "内核 " + branch + " 分支：43499 修复线 " + fixLine("43499", branch)
+                + " · 43284 修复线 " + fixLine("43284", branch);
+        card("漏洞窗口判断", fix + "\n当前补丁号 " + k[2]
+                + (cveFixed("43499") ? " → GhostLock 43499 已修复" : " → 43499 仍在窗口内")
+                + (cveFixed("43284") ? "；DirtyFrag 43284 已修复" : "；43284 仍在窗口内"),
+                12, cveFixed("43499") && cveFixed("43284") ? C_BAD : C_TEXT);
 
-        Button btn = button("按本机信息匹配适配工具", C_MAIN);
-        btn.setOnClickListener(new View.OnClickListener() {
+        Loader best = ranked.isEmpty() ? null : ranked.get(0);
+        if (best != null && best.score > 0 && !best.fixed) {
+            card("自动适配结论", "推荐：「" + best.cn + "」\n" + best.reason
+                    + "\n\n已内置原包，点下面按钮即可安装并启动。", 13, C_MAIN);
+            page.addView(installButton("安装并启动推荐工具", best));
+        } else {
+            card("自动适配结论", "没有找到明确命中本机内核串的内置 loader。\n"
+                    + "可能是内核已修复漏洞、属于联发科/华为等不支持阵营，或该构建尚无公开 profile。\n"
+                    + "去「适配结果」看完整排序，或「项目索引」查上游是否有新 port。", 13, C_WARN);
+        }
+
+        Button again = button("重新检测并自动适配", C_MAIN);
+        again.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) {
-                lastQuery = "";
-                lastMatches = match(haystack, "");
-                toast("已匹配到 " + lastMatches.size() + " 条候选");
-                select(1, tabs());
+                readDevice(); ranked = adapt(); select(0); toast("已重新适配");
             }
         });
-        page.addView(btn);
+        page.addView(again);
 
         final EditText et = new EditText(this);
-        et.setHint("或手动粘贴完整内核串 / 机型 / 固件号");
+        et.setHint("可选：手动粘贴内核串 / 机型 / 固件号再适配");
         et.setTextSize(13);
-        et.setInputType(InputType.TYPE_CLASS_TEXT);
         et.setBackgroundColor(C_CARD);
         et.setPadding(dp(12), dp(10), dp(12), dp(10));
         page.addView(et, wide());
-        Button go = button("手动匹配", C_MAIN);
+        Button go = button("按输入重新适配", C_SUB);
         go.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) {
-                lastQuery = et.getText().toString().trim();
-                if (lastQuery.length() < 2) { toast("请填入内核串或机型"); return; }
-                lastMatches = match(lastQuery, "");
-                toast("已匹配到 " + lastMatches.size() + " 条候选");
-                select(1, tabs());
+                manualQuery = et.getText().toString().trim();
+                ranked = adapt(); select(1);
+                toast("已按输入重排");
             }
         });
         page.addView(go);
-
-        card("内核门槛速查", "GhostLock CVE-2026-43499 修复于：6.1.175 / 6.6.140 / 6.12.86 / 6.18.27 / 7.0.4\n"
-                + "DirtyFrag CVE-2026-43284 修复于：6.1.171 / 6.6.138 / 6.12.87\n"
-                + "2026 年 11 月安卓安全公告已收录 43499（A-496407345），升到该补丁基本没戏。", 12, C_TEXT);
     }
 
-    // ---------- 页 1：匹配结果 ----------
-    private void pageMatch() {
-        if (lastMatches.isEmpty()) {
-            card("尚无匹配结果", "去「设备自查」点一下「按本机信息匹配适配工具」，或手动粘贴内核串。", 14, C_TEXT);
-            return;
+    // ---------- 1 适配结果 ----------
+    private void pageAdapt() {
+        card("自动适配排序", "按本机 " + Build.MODEL + " / " + (uname.isEmpty() ? "未知内核" : uname)
+                + (manualQuery.isEmpty() ? "" : "\n附加输入：" + manualQuery)
+                + "\n命中度越高越靠前；内核已修复 CVE 的强制降到底部。", 12, C_SUB);
+        int n = 0;
+        for (Loader l : ranked) {
+            if (n++ >= 30) break;
+            page.addView(loaderCard(l, l.score > 0));
         }
-        card("匹配结果 · " + lastMatches.size() + " 条",
-                (lastQuery.isEmpty() ? "依据本机 " + Build.MODEL + " / " + uname : "查询：" + lastQuery)
-                        + "\n按命中度排序，状态只是证据等级，不是保证。", 12, C_SUB);
-        int shown = 0;
-        for (Entry e : lastMatches) {
-            if (shown++ >= 40) break;
-            page.addView(entryCard(e));
-        }
-        if (lastMatches.size() > 40) {
-            page.addView(label("仅显示前 40 条，用「工具库」搜索查看更多", 12, C_SUB));
-        }
+        page.addView(label("共 " + ranked.size() + " 项，显示前 30 项", 12, C_SUB));
     }
 
-    // ---------- 页 2：工具库 ----------
-    private void pageLibrary() {
+    // ---------- 2 内置工具 ----------
+    private void pageBuiltIn() {
+        card("全部内置官方原包 · " + countBuiltIn() + " 个",
+                "APK 原封不动放在本包 assets/loaders/ 内，安装走系统安装器，不落地、不重签名、不改写。\n"
+                        + "点「安装」调起系统安装界面；已装的会变成「启动」。", 12, C_SUB);
+        List<Loader> sorted = new ArrayList<Loader>();
+        for (Loader l : loaders) if (l.builtIn) sorted.add(l);
+        Collections.sort(sorted, new Comparator<Loader>() {
+            public int compare(Loader a, Loader b) { return a.cn.compareTo(b.cn); }
+        });
+        for (Loader l : sorted) page.addView(loaderCard(l, false));
+        card("仓库与校验", "官方原包 SHA256 见包内 assets/官方Release_SHA256SUMS.txt（仅列有官方校验的部分）。\n"
+                + "镜像仓库：https://github.com/lyu323/temproot-loaders-mirror", 12, C_SUB);
+        page.addView(openButton("打开 loader 镜像仓库", "https://github.com/lyu323/temproot-loaders-mirror"));
+    }
+
+    // ---------- 3 项目索引 ----------
+    private void pageIndex() {
         final LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
         final EditText et = new EditText(this);
-        et.setHint("搜索工具 / 机型 / 漏洞 / 仓库 / 品牌");
+        et.setHint("搜索工具 / 机型 / 漏洞 / 仓库 / 品牌（" + db.size() + " 条）");
         et.setTextSize(13);
         et.setBackgroundColor(C_CARD);
         et.setPadding(dp(12), dp(10), dp(12), dp(10));
         page.addView(et, wide());
         Button go = button("搜索", C_MAIN);
         page.addView(go);
-        Button all = button("显示全部 " + db.size() + " 条", C_SUB);
+        Button all = button("显示全部", C_SUB);
         page.addView(all);
         page.addView(box);
         go.setOnClickListener(new View.OnClickListener() {
-            public void onClick(View v) { renderList(box, et.getText().toString().trim()); }
+            public void onClick(View v) { renderDb(box, et.getText().toString().trim()); }
         });
         all.setOnClickListener(new View.OnClickListener() {
-            public void onClick(View v) { renderList(box, ""); }
+            public void onClick(View v) { renderDb(box, ""); }
         });
-        renderList(box, "");
+        renderDb(box, "");
     }
 
-    private void renderList(LinearLayout box, String q) {
+    private void renderDb(LinearLayout box, String q) {
         box.removeAllViews();
-        List<Entry> list = match(q.isEmpty() ? " " : q, q);
-        if (q.isEmpty()) list = new ArrayList<Entry>(db);
-        box.addView(label("共 " + list.size() + " 条" + (q.isEmpty() ? "" : " · 关键词：" + q), 12, C_SUB));
+        List<DbEntry> list = new ArrayList<DbEntry>();
+        for (DbEntry e : db) {
+            String all = (e.brand + " " + e.keys + " " + e.tool + " " + e.repo + " " + e.cve + " " + e.note).toLowerCase();
+            if (q.isEmpty() || all.contains(q.toLowerCase())) list.add(e);
+        }
+        box.addView(label("共 " + list.size() + " 条" + (q.isEmpty() ? "" : " · " + q), 12, C_SUB));
         int n = 0;
-        for (Entry e : list) {
-            if (n++ >= 60) { box.addView(label("仅显示前 60 条，换个关键词可缩小范围", 12, C_WARN)); break; }
-            box.addView(entryCard(e));
+        for (DbEntry e : list) {
+            if (n++ >= 60) { box.addView(label("仅显示前 60 条", 12, C_WARN)); break; }
+            box.addView(dbCard(e));
         }
     }
 
-    // ---------- 页 3：环境检测 ----------
+    // ---------- 4 环境检测 ----------
     private void pageEnv() {
-        card("运行前置", "临时 root 通常需要：一个 loader + 自带 libksud.so / libapd.so 的管理器 + Shizuku 或无线调试通道。", 13, C_TEXT);
+        card("一键提权前置", "loader + 自带 libksud.so / libapd.so 的管理器 + Shizuku 或无线调试通道。", 13, C_TEXT);
         String[][] pkgs = {
                 {"Shizuku", "moe.shizuku.privileged.api"},
                 {"KernelSU", "me.weishu.kernelsu"},
@@ -292,67 +323,134 @@ public class MainActivity extends Activity {
                 {"Stellar", "roro.stellar"},
                 {"MT 管理器", "bin.mt.plus"},
         };
-        for (String[] p : pkgs) {
-            boolean ok = installed(p[1]);
-            kv(p[0], ok ? "已安装 ✓" : "未安装");
-        }
+        for (String[] p : pkgs) kv(p[0], installed(p[1]) ? "已安装 ✓" : "未安装");
+        int n = 0;
+        for (Loader l : loaders) if (l.builtIn && !l.pkg.equals("—") && installed(l.pkg)) n++;
+        card("内置工具安装状态", "已装 " + n + " / " + countBuiltIn() + " 个内置 loader。", 13, C_TEXT);
         Button again = button("重新检测", C_MAIN);
         again.setOnClickListener(new View.OnClickListener() {
-            public void onClick(View v) { select(3, tabs()); }
+            public void onClick(View v) { select(4); }
         });
         page.addView(again);
         card("关键提醒", "管理器必须自带 libksud.so（或 APatch 的 libapd.so），否则只能拿到 uid 0，装不了任何模块。\n"
                 + "RootMyS24 这类还要求「官方签名管理器」，重签包会显示未安装；驱动与管理器版本必须配对。", 12, C_TEXT);
+        page.addView(openButton("下载 Shizuku", "https://github.com/RikkaApps/Shizuku/releases"));
+        page.addView(openButton("下载 KernelSU 管理器", "https://github.com/tiann/KernelSU/releases"));
     }
 
-    // ---------- 页 4：风险规则 ----------
+    // ---------- 5 风险规则 ----------
     private void pageRisk() {
-        card("① 每次开机只有一次机会", "98260 定时器链失败或软重启后，必须硬重启再试；脏内核状态会中途 panic。TimerRoot、RootMyS24、ExtractKit 都写明这一条。", 13, C_TEXT);
-        card("② 不要硬重启", "硬重启 root 就没了。想让 Zygisk / LSPosed 模块生效，点工具里的「软重启激活模块」——只重启 zygote / system_server，内核 LKM 不掉。", 13, C_TEXT);
-        card("③ 别写 /system、/vendor、boot", "锁 BL 下 AVB / dm-verity 哈希对不上就是「Your device is corrupt」硬砖，而你没有完整 fastboot 救砖资格。\n"
-                + "管理器里绝不要点「Install / Update」（会写 boot 变永久 root，可致砖），只进 Modules 页。", 13, C_BAD);
-        card("④ 别在临时 root 状态做 OTA", "内核一换，profile / 偏移 / payload 全部失效；OTA 期间提权状态也可能触发校验失败。", 13, C_TEXT);
-        card("⑤ 明确不支持", "联发科机型（官方表 0 行，取不到物理地址）、华为 / 鸿蒙（无 GKI、无公开 KSU ko）、\n"
-                + "Motorola Edge 60 Pro（写落在 __ro_after_init 直接 panic）、升到 2026-11 补丁的内核。\n"
+        card("① 每次开机只有一次机会", "98260 定时器链失败或软重启后，必须硬重启再试；脏内核状态会中途 panic。", 13, C_TEXT);
+        card("② 不要硬重启", "硬重启 root 就没了。想让 Zygisk / LSPosed 生效，点工具里的「软重启激活模块」——只重启 zygote / system_server。", 13, C_TEXT);
+        card("③ 别写 /system、/vendor、boot", "锁 BL 下 AVB / dm-verity 哈希对不上就是硬砖。\n"
+                + "管理器里绝不点「Install / Update」（会写 boot 变永久 root），只进 Modules 页。", 13, C_BAD);
+        card("④ 别在临时 root 状态做 OTA", "内核一换，profile / 偏移 / payload 全部失效。", 13, C_TEXT);
+        card("⑤ 明确不支持", "联发科机型、华为 / 鸿蒙、Motorola Edge 60 Pro、升到 2026-11 补丁的内核。\n"
                 + "5.10/5.15 内核若关了 CONFIG_POSIX_CPU_TIMERS_TASK_WORK，定时器链不支持。", 13, C_TEXT);
-        card("⑥ 成功不是 100%", "内核竞态可能冻屏或偶发 panic，重启即恢复（这也是恢复路径）。LkyRT 明写约 50% 成功率，失败绝大多数是 panic 自动重启、不变砖。", 13, C_TEXT);
-        card("⑦ 只对自己拥有或获授权的设备用", "部分项目许可写明「仅供授权安全研究 / 自用设备测试」，商用与超范围使用不在许可内。", 13, C_WARN);
+        card("⑥ 成功不是 100%", "内核竞态可能冻屏或偶发 panic，重启即恢复。LkyRT 明写约 50% 成功率。", 13, C_TEXT);
+        card("⑦ 只对自己拥有或获授权的设备用", "部分项目许可写明「仅供授权安全研究 / 自用设备测试」。", 13, C_WARN);
     }
 
-    // ---------- 页 5：索引 ----------
-    private void pageIndex() {
-        card("权威索引", "fynks/awesome-temporary-root\n按品牌分页，标 Tested / Experimental / Not supported，附内核串与真机证据。", 13, C_TEXT);
-        page.addView(openButton("打开 awesome-temporary-root", "https://github.com/fynks/awesome-temporary-root"));
-        page.addView(openButton("Droid Rooter 机型查询", "https://www.droidrooter.com/zh-hans/android-temporary-root"));
-        card("按漏洞链", "GhostLock CVE-2026-43499（futex PI UAF）\n"
-                + "DirtyFrag CVE-2026-43284（页缓存越界写）\n"
-                + "POSIX CPU 定时器 CVE-2026-98260 / 64560\n"
-                + "Wacom HID UAF CVE-2026-99491（12 月新链）\n"
-                + "LSPromise CVE-2026-49881 + DirtyFrag（Android 17）", 13, C_TEXT);
-        page.addView(openButton("LSPrivilege（原 GhostLock App）", "https://github.com/LSPosed/LSPrivilege"));
-        page.addView(openButton("DFRoot（DirtyFrag 系）", "https://github.com/diabl0w/DFRoot"));
-        page.addView(openButton("TimerRoot", "https://github.com/MVN123123123123123/TimerRoot"));
-        page.addView(openButton("awesome-temporary-root 全部品牌页", "https://github.com/fynks/awesome-temporary-root#readme"));
-    }
-
-    // ---------- 页 6：关于 ----------
+    // ---------- 6 关于 ----------
     private void pageAbout() {
-        card("这个 APK 是什么", "把本轮讨论到的 GitHub 临时 root 提权工具整理成一个统一中文调度台：\n"
-                + "· 读取 uname -r 与 /proc/version 自查内核\n"
-                + "· 内置 " + db.size() + " 条离线索引（工具 / 品牌 / 机型 / 漏洞链 / 官方仓库 / 状态）\n"
-                + "· 按内核串命中度推荐对应 loader\n"
-                + "· 检测 Shizuku 与各管理器是否就位\n"
-                + "· 官方仓库直达与复制、风险规则速查", 13, C_TEXT);
-        card("必须说清的边界", "本 APK 不包含、不内嵌、不重写任何内核漏洞利用代码、预编译 payload 或内核模块。\n\n"
-                + "为什么不能把那些工具合成一个「适配所有手机」的 exploit 包：\n"
-                + "① 每个内核构建需要精确的符号偏移与 per-build payload，84+ 内核构建互不通用；\n"
-                + "② 还要配套对应 KMI 的 kernelsu.ko，以及自带 libksud.so 的管理器；\n"
-                + "③ 上游许可证混杂 Apache-2.0 / GPL-2.0 / GPL-3.0 / MIT /「仅供授权研究」，部分二进制来自第三方应用，不能合并分发；\n"
-                + "④ 联发科、华为、11 月补丁后内核明确不支持，物理上不存在覆盖所有手机的单包。\n\n"
-                + "所以做法是把「选工具、对内核、查前置、避坑」这一层统一，真正的提权仍由各官方 loader 完成。", 13, C_WARN);
-        card("数据", "离线索引整理自 awesome-temporary-root 品牌页、各项目 README 与 2026-12-15 公开资料。\n"
-                + "状态只是证据等级，不是保证；跑之前请用完整内核串回上游表复核。", 12, C_SUB);
-        card("版本", "临时Root 统一调度台 v2.0.0 · com.lyu323.temproot\n零第三方库 · 无网络权限 · 不采集数据 · 不申请 root", 12, C_SUB);
+        card("这个 APK 做了什么", "① 汇总 GitHub 上的开源临时 root 提权项目（离线索引 " + db.size() + " 条）\n"
+                + "② 把拿到的 " + countBuiltIn() + " 个官方原包全部内置进 assets/loaders/\n"
+                + "③ 自动读 uname -r、机型、ABI、补丁号，按内核串与品牌关键词自动适配最合适的 loader\n"
+                + "④ 一键调起系统安装器安装内置原包，或一键启动已装 loader\n"
+                + "⑤ 环境检测、风险规则、上游仓库直达", 13, C_TEXT);
+        card("为什么是「内置全部官方原包」而不是一个通用 exploit", "不存在能覆盖所有手机的单一利用程序：\n"
+                + "· 每个内核构建需要精确符号偏移与 per-build payload，84+ 构建互不通用；\n"
+                + "· 还要配套对应 KMI 的 kernelsu.ko 与自带 libksud.so 的管理器；\n"
+                + "· 上游许可证混杂 Apache-2.0 / GPL / MIT /「仅供授权研究」，部分二进制来自第三方应用，不能自行合并改写；\n"
+                + "· 联发科、华为、11 月补丁后内核明确不支持。\n\n"
+                + "所以「自动适配」由本 APK 完成，「提权」由被自动选中并安装的官方原包完成。\n"
+                + "本 APK 不编写、不内嵌任何自行实现的内核利用代码，也没有改包或重签名。", 13, C_WARN);
+        card("固定签名", "证书 SHA-256 92b1bc98…4422a6（signing/temproot.jks），以后覆盖升级签名不变。", 12, C_SUB);
+        card("数据与版本", "索引整理自 awesome-temporary-root 品牌页、各项目 README 与 2026-12-15 公开资料。\n"
+                + "状态只是证据等级，不是保证；跑之前请用完整内核串回上游表复核。\n"
+                + "v3.0.0 · com.lyu323.temproot · 除安装未知应用外无其他权限、不联网、不采集数据。", 12, C_SUB);
+    }
+
+    // ---------- 自动适配核心 ----------
+    private List<Loader> adapt() {
+        String u = uname.toLowerCase();
+        String m = (model + " " + Build.DEVICE).toLowerCase();
+        String b = (Build.BRAND + " " + Build.MANUFACTURER).toLowerCase();
+        String q = manualQuery.toLowerCase();
+        List<Loader> out = new ArrayList<Loader>();
+        for (Loader l : loaders) {
+            if (!l.builtIn) continue;
+            int s = 0;
+            StringBuilder why = new StringBuilder();
+            String[] bks = (l.brands + " " + l.keys).toLowerCase().split("[ /,，、+()（）]+");
+            for (String t : bks) {
+                if (t.length() < 2 || t.equals("通用") || t.equals("管理器") || t.equals("索引") || t.equals("uname")) continue;
+                if (b.contains(t)) { s += 6; why.append("品牌 ").append(t).append(" +6；"); }
+                if (u.contains(t)) { s += 10; why.append("内核串 ").append(t).append(" +10；"); }
+                if (m.contains(t)) { s += 5; why.append("机型 ").append(t).append(" +5；"); }
+                if (q.contains(t)) { s += 4; why.append("输入 ").append(t).append(" +4；"); }
+            }
+            int[] ks = kernel();
+            String branch = ks[0] + "." + ks[1];
+            if (l.keys.toLowerCase().contains(branch)) s += 3;
+            if (!l.cve.equals("—") && !l.cve.isEmpty() && cveFixed(l.cve)) {
+                l.fixed = true; s -= 40;
+                why.append("内核已修复 ").append(l.cve).append(" −40；");
+            } else l.fixed = false;
+            if (l.cn.contains("管理器") || l.cn.contains("索引辅助")) s -= 8;
+            if (l.pkg.equals("—") && l.cn.contains("管理器")) s -= 8;
+            l.score = s;
+            l.reason = why.length() == 0 ? "仅按默认顺序（无关键词命中，请人工核对内核串）" : why.toString();
+            out.add(l);
+        }
+        Collections.sort(out, new Comparator<Loader>() {
+            public int compare(Loader a, Loader c) { return c.score - a.score; }
+        });
+        return out;
+    }
+
+    private int[] kernel() {
+        try {
+            Matcher m = Pattern.compile("(\\d+)\\.(\\d+)\\.(\\d+)").matcher(uname);
+            if (m.find()) return new int[]{Integer.parseInt(m.group(1)), Integer.parseInt(m.group(2)), Integer.parseInt(m.group(3))};
+        } catch (Throwable ignored) {}
+        return new int[]{0, 0, 0};
+    }
+
+    private String fixLine(String cve, String branch) {
+        if (cve.contains("43499")) {
+            if (branch.equals("6.1")) return "6.1.175";
+            if (branch.equals("6.6")) return "6.6.140";
+            if (branch.equals("6.12")) return "6.12.86";
+            if (branch.equals("6.18")) return "6.18.27";
+            if (branch.equals("7.0")) return "7.0.4";
+        } else if (cve.contains("43284")) {
+            if (branch.equals("6.1")) return "6.1.171";
+            if (branch.equals("6.6")) return "6.6.138";
+            if (branch.equals("6.12")) return "6.12.87";
+        }
+        return "—";
+    }
+
+    private boolean cveFixed(String cve) {
+        int[] k = kernel();
+        if (k[0] == 0) return false;
+        String branch = k[0] + "." + k[1];
+        int p = k[2];
+        if (cve.contains("43499")) {
+            if (branch.equals("6.1")) return p >= 175;
+            if (branch.equals("6.6")) return p >= 140;
+            if (branch.equals("6.12")) return p >= 86;
+            if (branch.equals("6.18")) return p >= 27;
+            if (branch.equals("7.0")) return p >= 4;
+            return k[0] >= 7;
+        }
+        if (cve.contains("43284")) {
+            if (branch.equals("6.1")) return p >= 171;
+            if (branch.equals("6.6")) return p >= 138;
+            if (branch.equals("6.12")) return p >= 87;
+        }
+        return false;
     }
 
     // ---------- 数据 ----------
@@ -360,115 +458,176 @@ public class MainActivity extends Activity {
         db.clear();
         BufferedReader r = null;
         try {
-            InputStream in = getAssets().open("db.txt");
-            r = new BufferedReader(new InputStreamReader(in, "UTF-8"));
+            r = new BufferedReader(new InputStreamReader(getAssets().open("db.txt"), "UTF-8"));
             String line;
             while ((line = r.readLine()) != null) {
                 if (line.startsWith("#") || line.trim().length() == 0) continue;
                 String[] a = line.split("\\|", -1);
                 if (a.length < 7) continue;
-                Entry e = new Entry();
+                DbEntry e = new DbEntry();
                 e.brand = a[0]; e.keys = a[1]; e.tool = a[2]; e.repo = a[3];
                 e.cve = a[4]; e.status = a[5]; e.note = a[6];
                 db.add(e);
             }
         } catch (Throwable ignored) {
-        } finally {
-            if (r != null) try { r.close(); } catch (Exception ignored) {}
+        } finally { if (r != null) try { r.close(); } catch (Exception ignored) {} }
+    }
+
+    private void loadLoaders() {
+        loaders.clear();
+        java.util.Map<String, String[]> meta = new java.util.HashMap<String, String[]>();
+        BufferedReader r = null;
+        try {
+            r = new BufferedReader(new InputStreamReader(getAssets().open("loaders.txt"), "UTF-8"));
+            String line;
+            while ((line = r.readLine()) != null) {
+                if (line.startsWith("#") || line.trim().length() == 0) continue;
+                String[] a = line.split("\\|", -1);
+                if (a.length < 9) continue;
+                meta.put(a[0], a);
+            }
+        } catch (Throwable ignored) {
+        } finally { if (r != null) try { r.close(); } catch (Exception ignored) {} }
+        String[] files;
+        try { files = getAssets().list("loaders"); }
+        catch (Throwable t) { files = new String[0]; }
+        for (String f : files) {
+            if (!f.endsWith(".apk")) continue;
+            Loader l = new Loader();
+            l.file = f; l.builtIn = true;
+            String[] a = meta.get(f);
+            if (a != null) {
+                l.cn = a[1]; l.brands = a[2]; l.keys = a[3]; l.cve = a[4];
+                l.pkg = a[5]; l.pre = a[6]; l.status = a[7]; l.note = a[8];
+            } else {
+                l.cn = f; l.brands = ""; l.keys = ""; l.cve = "—";
+                l.pkg = "—"; l.pre = "—"; l.status = "内置"; l.note = "官方原包";
+            }
+            try { l.size = getAssets().openFd("loaders/" + f).getLength(); }
+            catch (Throwable t) { l.size = 0; }
+            loaders.add(l);
         }
+        Collections.sort(loaders, new Comparator<Loader>() {
+            public int compare(Loader a, Loader b) { return a.cn.compareTo(b.cn); }
+        });
     }
 
     private void readDevice() {
         try {
             Process p = Runtime.getRuntime().exec("uname -r");
             BufferedReader b = new BufferedReader(new InputStreamReader(p.getInputStream()));
-            String l = b.readLine();
-            uname = (l == null ? "" : l.trim());
-            b.close();
+            String s = b.readLine(); uname = s == null ? "" : s.trim(); b.close();
         } catch (Throwable ignored) { uname = ""; }
         try {
             BufferedReader b = new BufferedReader(new FileReader("/proc/version"));
-            String l = b.readLine();
-            procVersion = (l == null ? "" : l.trim());
-            b.close();
+            String s = b.readLine(); procVersion = s == null ? "" : s.trim(); b.close();
         } catch (Throwable ignored) {}
         if (uname.isEmpty()) uname = System.getProperty("os.version", "");
-        haystack = (Build.BRAND + " " + Build.MANUFACTURER + " " + Build.MODEL + " "
-                + Build.DEVICE + " " + uname + " " + procVersion + " "
-                + Build.VERSION.RELEASE + " " + Build.VERSION.SECURITY_PATCH).toLowerCase();
+        brand = (Build.BRAND + " " + Build.MANUFACTURER).toLowerCase();
+        model = (Build.MODEL + " " + Build.DEVICE).toLowerCase();
     }
 
-    private List<Entry> match(String query, String filter) {
-        String q = (query == null ? "" : query).toLowerCase();
-        List<Entry> out = new ArrayList<Entry>();
-        for (Entry e : db) {
-            int s = 0;
-            String[] toks = (e.keys + " " + e.brand + " " + e.tool).toLowerCase().split("[ /,，、+()（）]+");
-            for (String t : toks) {
-                if (t.length() < 2) continue;
-                if (q.contains(t)) s += 3;
-            }
-            String[] qt = q.split("[ /,，、+()（）]+");
-            for (String t : qt) {
-                if (t.length() < 2) continue;
-                String all = (e.keys + " " + e.brand + " " + e.tool + " " + e.repo + " " + e.cve + " " + e.note).toLowerCase();
-                if (all.contains(t)) s += 2;
-            }
-            if (q.trim().length() > 2) {
-                String all = (e.keys + " " + e.brand + " " + e.tool + " " + e.repo + " " + e.cve + " " + e.note).toLowerCase();
-                if (all.contains(q.trim())) s += 5;
-            }
-            if (s > 0) { e.score = s; out.add(e); }
-        }
-        Collections.sort(out, new Comparator<Entry>() {
-            public int compare(Entry a, Entry b) { return b.score - a.score; }
+    private int countBuiltIn() {
+        int n = 0; for (Loader l : loaders) if (l.builtIn) n++; return n;
+    }
+
+    // ---------- 安装 / 启动 ----------
+    private Button installButton(final String text, final Loader l) {
+        Button b = button(text, C_MAIN);
+        b.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) { installOrLaunch(l); }
         });
-        return out;
+        return b;
     }
 
-    // ---------- UI 小工具 ----------
-    private View entryCard(final Entry e) {
+    private void installOrLaunch(final Loader l) {
+        if (!l.pkg.equals("—") && installed(l.pkg)) {
+            try {
+                Intent i = getPackageManager().getLaunchIntentForPackage(l.pkg);
+                if (i != null) { i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK); startActivity(i); toast("已启动 " + l.cn); return; }
+            } catch (Throwable ignored) {}
+        }
+        try {
+            Uri u = Uri.parse("content://" + AUTHORITY + "/loaders/" + Uri.encode(l.file));
+            Intent i = new Intent(Intent.ACTION_VIEW);
+            i.setDataAndType(u, "application/vnd.android.package-archive");
+            i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(i);
+            toast("请在系统安装界面点「安装」，装完回来点「启动」");
+        } catch (Throwable t) {
+            toast("调起安装失败：" + t.getClass().getSimpleName());
+        }
+    }
+
+    // ---------- 卡片 ----------
+    private View loaderCard(final Loader l, boolean showScore) {
         LinearLayout c = new LinearLayout(this);
         c.setOrientation(LinearLayout.VERTICAL);
         c.setBackgroundColor(C_CARD);
         c.setPadding(dp(12), dp(10), dp(12), dp(10));
-        LinearLayout.LayoutParams lp = wide();
-        lp.bottomMargin = dp(8);
-        c.setLayoutParams(lp);
+        LinearLayout.LayoutParams lp = wide(); lp.bottomMargin = dp(8); c.setLayoutParams(lp);
 
         TextView t = new TextView(this);
-        t.setText(e.tool + "  ·  " + e.brand);
-        t.setTextColor(C_MAIN);
-        t.setTextSize(15);
-        t.setTypeface(null, android.graphics.Typeface.BOLD);
+        t.setText(l.cn); t.setTextColor(C_MAIN); t.setTextSize(15); t.setTypeface(null, Typeface.BOLD);
         c.addView(t);
+        c.addView(label("文件：" + l.file + "  ·  " + (l.size > 0 ? (l.size / 1024) + " KB" : "内置"), 11, C_SUB));
+        if (!l.brands.isEmpty()) c.addView(label("适配：" + l.brands + " / " + l.keys, 12, C_SUB));
+        if (!l.cve.equals("—")) c.addView(label("漏洞链：" + l.cve, 12, C_TEXT));
+        int col = l.fixed ? C_BAD : (l.status.contains("已实测") ? C_OK : (l.status.contains("候选") ? C_WARN : C_SUB));
+        c.addView(label("状态：" + l.status + (showScore ? "   ·   命中度 " + l.score : "")
+                + (l.fixed ? "   ·   内核已修复该 CVE" : ""), 12, col));
+        if (showScore && l.reason.length() > 0) c.addView(label("依据：" + l.reason, 11, C_SUB));
+        if (!l.pre.equals("—")) c.addView(label("前置：" + l.pre, 12, C_TEXT));
+        c.addView(label(l.note, 12, C_SUB));
 
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        Button go = smallButton((!l.pkg.equals("—") && installed(l.pkg)) ? "启动" : "安装", C_MAIN);
+        go.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) { installOrLaunch(l); }
+        });
+        row.addView(go);
+        Button cp = smallButton("复制文件名", C_SUB);
+        cp.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) { copy(l.file); }
+        });
+        row.addView(cp);
+        c.addView(row);
+        return c;
+    }
+
+    private View dbCard(final DbEntry e) {
+        LinearLayout c = new LinearLayout(this);
+        c.setOrientation(LinearLayout.VERTICAL);
+        c.setBackgroundColor(C_CARD);
+        c.setPadding(dp(12), dp(10), dp(12), dp(10));
+        LinearLayout.LayoutParams lp = wide(); lp.bottomMargin = dp(8); c.setLayoutParams(lp);
+        TextView t = new TextView(this);
+        t.setText(e.tool + "  ·  " + e.brand); t.setTextColor(C_MAIN); t.setTextSize(14); t.setTypeface(null, Typeface.BOLD);
+        c.addView(t);
         c.addView(label("匹配：" + e.keys, 12, C_SUB));
         c.addView(label("漏洞链：" + e.cve, 12, C_TEXT));
         int col = e.status.contains("已实测") ? C_OK : (e.status.contains("不支持") ? C_BAD : (e.status.contains("实验") ? C_WARN : C_SUB));
-        c.addView(label("状态：" + e.status + (e.score > 0 ? "   ·   命中度 " + e.score : ""), 12, col));
+        c.addView(label("状态：" + e.status, 12, col));
         c.addView(label(e.note, 12, C_SUB));
-        if (e.repo != null && e.repo.length() > 0 && !e.repo.equals("—")) {
+        if (!e.repo.equals("—") && e.repo.indexOf('/') > 0) {
             c.addView(label("仓库：" + e.repo, 12, C_TEXT));
             LinearLayout row = new LinearLayout(this);
             row.setOrientation(LinearLayout.HORIZONTAL);
             Button cp = smallButton("复制仓库", C_SUB);
-            cp.setOnClickListener(new View.OnClickListener() {
-                public void onClick(View v) { copy(e.repo); }
-            });
+            cp.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { copy(e.repo); } });
             row.addView(cp);
-            if (e.repo.indexOf('/') > 0 && !e.repo.contains(" ")) {
-                Button op = smallButton("打开 GitHub", C_MAIN);
-                op.setOnClickListener(new View.OnClickListener() {
-                    public void onClick(View v) { open("https://github.com/" + e.repo); }
-                });
-                row.addView(op);
-            }
+            Button op = smallButton("打开 GitHub", C_MAIN);
+            op.setOnClickListener(new View.OnClickListener() {
+                public void onClick(View v) { open("https://github.com/" + e.repo); }
+            });
+            row.addView(op);
             c.addView(row);
         }
         return c;
     }
 
+    // ---------- UI 小工具 ----------
     private void card(String title, String body) { card(title, body, 13, C_TEXT); }
 
     private void card(String title, String body, int size, int color) {
@@ -476,14 +635,9 @@ public class MainActivity extends Activity {
         c.setOrientation(LinearLayout.VERTICAL);
         c.setBackgroundColor(C_CARD);
         c.setPadding(dp(12), dp(10), dp(12), dp(10));
-        LinearLayout.LayoutParams lp = wide();
-        lp.bottomMargin = dp(8);
-        c.setLayoutParams(lp);
+        LinearLayout.LayoutParams lp = wide(); lp.bottomMargin = dp(8); c.setLayoutParams(lp);
         TextView t = new TextView(this);
-        t.setText(title);
-        t.setTextColor(C_MAIN);
-        t.setTextSize(15);
-        t.setTypeface(null, android.graphics.Typeface.BOLD);
+        t.setText(title); t.setTextColor(C_MAIN); t.setTextSize(15); t.setTypeface(null, Typeface.BOLD);
         c.addView(t);
         if (body != null && body.length() > 0) c.addView(label(body, size, color));
         page.addView(c);
@@ -495,49 +649,34 @@ public class MainActivity extends Activity {
         r.setBackgroundColor(C_CARD);
         r.setPadding(dp(12), dp(8), dp(12), dp(8));
         TextView a = new TextView(this);
-        a.setText(k);
-        a.setTextColor(C_SUB);
-        a.setTextSize(12);
+        a.setText(k); a.setTextColor(C_SUB); a.setTextSize(12);
         a.setLayoutParams(new LinearLayout.LayoutParams(dp(96), LinearLayout.LayoutParams.WRAP_CONTENT));
         r.addView(a);
         TextView b = new TextView(this);
-        b.setText(v);
-        b.setTextColor(C_TEXT);
-        b.setTextSize(12);
+        b.setText(v); b.setTextColor(C_TEXT); b.setTextSize(12);
         r.addView(b);
-        LinearLayout.LayoutParams lp = wide();
-        lp.bottomMargin = dp(1);
+        LinearLayout.LayoutParams lp = wide(); lp.bottomMargin = dp(1);
         page.addView(r, lp);
     }
 
     private TextView label(String s, int size, int color) {
         TextView t = new TextView(this);
-        t.setText(s);
-        t.setTextSize(size);
-        t.setTextColor(color);
+        t.setText(s); t.setTextSize(size); t.setTextColor(color);
         t.setPadding(0, dp(2), 0, dp(2));
         return t;
     }
 
     private Button button(String s, int color) {
         Button b = new Button(this);
-        b.setText(s);
-        b.setAllCaps(false);
-        b.setTextColor(Color.WHITE);
-        b.setTextSize(14);
+        b.setText(s); b.setAllCaps(false); b.setTextColor(Color.WHITE); b.setTextSize(14);
         b.setBackgroundColor(color);
-        LinearLayout.LayoutParams lp = wide();
-        lp.bottomMargin = dp(8);
-        b.setLayoutParams(lp);
+        LinearLayout.LayoutParams lp = wide(); lp.bottomMargin = dp(8); b.setLayoutParams(lp);
         return b;
     }
 
     private Button smallButton(String s, int color) {
         Button b = new Button(this);
-        b.setText(s);
-        b.setAllCaps(false);
-        b.setTextSize(12);
-        b.setTextColor(color);
+        b.setText(s); b.setAllCaps(false); b.setTextSize(12); b.setTextColor(color);
         b.setBackgroundColor(Color.parseColor("#EEF2F7"));
         b.setPadding(dp(8), 0, dp(8), 0);
         return b;
@@ -545,9 +684,7 @@ public class MainActivity extends Activity {
 
     private Button openButton(final String s, final String url) {
         Button b = button(s, C_MAIN);
-        b.setOnClickListener(new View.OnClickListener() {
-            public void onClick(View v) { open(url); }
-        });
+        b.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { open(url); } });
         return b;
     }
 
@@ -562,13 +699,13 @@ public class MainActivity extends Activity {
 
     private boolean installed(String pkg) {
         try { getPackageManager().getPackageInfo(pkg, 0); return true; }
-        catch (PackageManager.NameNotFoundException e) { return false; }
+        catch (Exception e) { return false; }
     }
 
     private void copy(String s) {
         try {
             ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
-            cm.setPrimaryClip(ClipData.newPlainText("repo", s));
+            cm.setPrimaryClip(ClipData.newPlainText("text", s));
             toast("已复制：" + s);
         } catch (Throwable t) { toast("复制失败"); }
     }
@@ -579,7 +716,7 @@ public class MainActivity extends Activity {
     }
 
     private void toast(String s) {
-        try { Toast.makeText(this, s, Toast.LENGTH_SHORT).show(); } catch (Throwable ignored) {}
+        try { Toast.makeText(this, s, Toast.LENGTH_LONG).show(); } catch (Throwable ignored) {}
     }
 
     private LinearLayout tabs() {

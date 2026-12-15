@@ -1,51 +1,74 @@
-# 临时Root 统一调度台 v2.0.0
+# 临时Root 一键工具箱 v3.0.0
 
-把 GitHub 上的临时 root 提权工具整理成**一个中文 APK**：内核串自查、按内核精确匹配 loader、
-环境前置检测、官方仓库直达、风险规则速查。
+把 GitHub 上收集到的开源临时 root 提权项目**全部整合进一个 APK**：
+自动检测本机 → 自动适配内核 → 一键安装并启动内置的官方原包。
 
 - 包名 `com.lyu323.temproot`，Android 6.0+（minSdk 23 / targetSdk 34）
-- 29 KB，v1 + v2 + v3 签名，固定密钥（证书 SHA-256 `92b1bc98…4422a6`）
-- 零第三方库、**零权限**、无网络请求、不采集数据、不申请 root
-- APK SHA256 `1355b0e48824de5392ada1db6c77334d352eca07c330c4745de266bc6cf381b1`
+- 293 MB，**20 个官方原包**原封不动内置在 `assets/loaders/`（ZIP_STORED，可直接 `openFd`）
+- v1 + v2 + v3 签名，固定密钥（证书 SHA-256 `92b1bc98…4422a6`，与 v2 一致，可覆盖升级）
+- 权限仅 `REQUEST_INSTALL_PACKAGES`（用于调起系统安装器）；不联网、不采集数据、不申请 root
+- APK SHA256 `a1fb3b2c043873cc3984559b65e4e7ec10db986769161dc6609ef0cbcfaec15e`
+
+## 三条要求怎么落地的
+
+**① 查找所有提权开源项目**
+内置 `assets/db.txt` 共 100 条离线索引：通用 loader、三星 / vivo·iQOO / 小米红米 POCO /
+OPPO 一加真我 / Pixel / 荣耀 / Nothing / ASUS / 魅族 / 索尼 / 联想 / 红魔，以及 Fire TV、
+Shield、Quest 3、Chromecast、PICO 头显；每条含工具、匹配关键词、漏洞链、官方仓库、状态与说明。
+另有 `assets/loaders.txt` 把每个内置原包映射到品牌、内核串关键词、漏洞链、包名与前置条件。
+
+**② 结合成一个完整工具 + 自动检测自动适配**
+主程序读 `uname -r`、`/proc/version`、机型、ABI、安全补丁，解析内核分支与补丁号，
+按品牌 / 内核串 / 机型关键词打分排序（`adapt()`）；同时按 43499、43284 的分支修复线
+（6.1.175 / 6.6.140 / 6.12.86 / 6.18.27 / 7.0.4，6.1.171 / 6.6.138 / 6.12.87）
+把已修复该 CVE 的 loader 强制降到底部并标红。首个命中项就是「自动适配结论」。
+
+**③ 全部内置**
+20 个官方 APK 作为 uncompressed assets 内置，`AssetProvider` 以
+`content://com.lyu323.temproot.files/loaders/xxx.apk` 暴露给系统安装器：
+点「安装」→ 系统安装界面 → 装完按钮变「启动」。不落地、不重签名、不改写原包。
 
 ## 七个页签
 
 | 页签 | 内容 |
 | :-- | :-- |
-| 设备自查 | `uname -r`、`/proc/version`、机型、ABI、安全补丁；一键按本机信息匹配，也可手动粘贴内核串 |
-| 匹配结果 | 按命中度排序给出工具 / 品牌 / 漏洞链 / 官方仓库 / 状态 / 说明，可复制仓库或打开 GitHub |
-| 工具库 | 内置 100 条离线索引，按工具、机型、漏洞、仓库、品牌搜索 |
-| 环境检测 | 检查 Shizuku、KernelSU / Next、APatch、SukiSU Ultra、Magisk、Stellar、MT 管理器是否就位 |
-| 风险规则 | 一次开机一次机会、软重启激活模块、别写 boot / system、别 OTA、明确不支持阵营 |
-| 索引 | awesome-temporary-root、Droid Rooter、LSPrivilege、DFRoot、TimerRoot 直达 |
-| 关于 | 数据边界与「为什么不能合并 exploit」的完整说明 |
+| 自动检测 | 内核串、机型、ABI、补丁、漏洞窗口判断、自动适配结论、一键安装推荐工具 |
+| 适配结果 | 全部内置工具按命中度排序，列出打分依据与每个 +N 的命中项 |
+| 内置工具 | 20 个原包清单，逐个安装 / 启动 / 复制文件名 |
+| 项目索引 | 100 条离线索引搜索，可复制仓库或打开 GitHub |
+| 环境检测 | Shizuku、KernelSU / Next、APatch、SukiSU Ultra、Magisk、Stellar、MT 管理器 |
+| 风险规则 | 一次开机一次机会、软重启激活、别写 boot / system、别 OTA、不支持阵营 |
+| 关于 | 数据边界与「为什么是内置官方原包而不是单一 exploit」 |
 
-离线索引 `assets/db.txt` 覆盖：通用 loader（LSPrivilege、DFRoot、DirtyFrag、TimerRoot、Shark、
-GhostKey、ExtractKit、yuehong、uhidroot、LSPromise…）、三星 S23/S24/S25/A 系与 Z Fold/Flip、
-vivo/iQOO 全系、小米/红米/POCO、OPPO/一加/真我、Pixel 6–11、荣耀、Nothing、ASUS、魅族、
-索尼、联想、红魔，以及 Fire TV / Shield / Quest 3 / Chromecast / PICO 头显等非手机设备。
+## 内置原包（20 个）
+
+LSPrivilege v1.2 · Shark-en 2.6.2 · DirtyFrag v1.19 · DFRoot 4.7 ·
+TimerRoot 0.60 · RootMyS24 3.8.0-beta.359 · uhidroot v1.4.1 / v1.3.1 ·
+JANUS-K90 1.8.1 · LkyRT 1.6.0 · PicoBox · GhostKey 1.2.0 ·
+GhostLock 原版 / 改版 / PD2118 · KSuRoot 4.1.2 · AAA 临时 ROOT 2.1 ·
+DirtyFragX 2.0.0 · 白鹿提权助手 20.0 · SukiSU Nova（管理器）
+
+上游与校验：`assets/官方Release_SHA256SUMS.txt`、https://github.com/lyu323/temproot-loaders-mirror
 
 ## 必须说清的边界
 
-**本 APK 不包含、不内嵌、不重写任何内核漏洞利用代码、预编译 payload 或内核模块。**
+**本 APK 不编写、不内嵌任何自行实现的内核漏洞利用代码。**
+不存在能覆盖所有手机的单一 exploit：每个内核构建需要精确符号偏移与 per-build payload，
+84+ 构建互不通用；还要配套对应 KMI 的 `kernelsu.ko` 与自带 `libksud.so` 的管理器；
+上游许可证混杂 Apache-2.0 / GPL / MIT /「仅供授权研究」，部分二进制来自第三方应用，
+不能自行合并改写；联发科、华为、11 月补丁后内核明确不支持。
 
-为什么不存在「适配所有手机」的单一提权 APK：
-
-1. 每个内核构建需要精确符号偏移与 per-build payload，84+ 内核构建互不通用；
-2. 还要配套对应 KMI 的 `kernelsu.ko`，以及自带 `libksud.so` / `libapd.so` 的管理器；
-3. 上游许可证混杂 Apache-2.0 / GPL-2.0 / GPL-3.0 / MIT /「仅供授权安全研究」，
-   部分二进制来自第三方应用，不能合并分发；
-4. 联发科、华为 / 鸿蒙、Motorola Edge 60 Pro、2026-11 补丁后内核明确不支持。
-
-所以做法是把「选工具、对内核、查前置、避坑」这一层统一，真正的提权仍由各官方 loader 完成。
+所以「自动适配」由本 APK 完成，「提权」由被自动选中并安装的官方原包完成。
 状态只是证据等级，不是保证；跑之前请用完整内核串回上游表复核。
 
 ## 上手
 
-装 APK → 「设备自查」点「按本机信息匹配适配工具」→ 看匹配结果里的 loader 与官方仓库 →
-「环境检测」确认 Shizuku 与管理器就位 → 「风险规则」读一遍再动手 → 从官方仓库下载对应 loader。
+装本 APK → 打开自动看「自动适配结论」→ 先确认 Shizuku 与管理器就位 →
+点「安装并启动推荐工具」→ 在官方 loader 里点一键 → `su -c id` 应返回 `uid=0` / `u:r:ksu:s0`。
+成功后用 loader 里的「软重启激活模块」上 Zygisk，别硬重启；每次开机只有一次机会。
 
-## 构建
+## 复现构建
 
-见 `build.sh`：javac 8 → dx → aapt2 link → 塞入 `classes.dex` 与 `assets/db.txt` → zipalign →
-apksigner（固定密钥）→ verify。全程只用 Android SDK 原生工具，无 Gradle 依赖。
+`build.sh` + `pack_v3.py`：javac 8 → dx → aapt2 link → 组装（原包必须 ZIP_STORED）→
+zipalign -f 4 → apksigner 固定密钥 → verify。只用 Android SDK 原生工具，无 Gradle、无第三方库。
+官方原包由 https://github.com/lyu323/temproot-loaders-mirror 的 Actions 工作流同步。
