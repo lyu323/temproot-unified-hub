@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="com.lyu323.temproot"
-    android:versionCode="10"
-    android:versionName="8.0.0">
+    package="df.root"
+    android:versionCode="11"
+    android:versionName="9.0.0">
     <uses-sdk android:minSdkVersion="23" android:targetSdkVersion="34" />
 
     <!-- Android 11+ 包可见性，解决「装了 Shizuku 却查不到」 -->
@@ -14,10 +14,11 @@
     <uses-permission android:name="moe.shizuku.manager.permission.API_V23" />
 
     <application android:label="临时Root一键提权引擎" android:allowBackup="true"
+        android:extractNativeLibs="true"
         android:theme="@android:style/Theme.Material.Light.DarkActionBar">
         <meta-data android:name="moe.shizuku.client.V3_SUPPORT" android:value="true" />
 
-        <activity android:name=".MainActivity" android:exported="true"
+        <activity android:name="com.lyu323.temproot.MainActivity" android:exported="true"
             android:label="临时Root一键提权引擎">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -28,11 +29,11 @@
         <!-- ★ 关键：自己声明 provider，让 Shizuku server 把 binder 送进来
              （而不是去 acquire 需要 INTERACT_ACROSS_USERS_FULL 的 server 侧 provider） -->
         <provider
-            android:name=".ShizukuClientProvider"
-            android:authorities="com.lyu323.temproot.shizuku"
+            android:name="com.lyu323.temproot.ShizukuClientProvider"
+            android:authorities="df.root.shizuku"
             android:exported="true"
             android:multiprocess="false"
             android:permission="android.permission.INTERACT_ACROSS_USERS_FULL" />
-        <service android:name=".WirelessAdbService" android:exported="false" />
+        <service android:name="com.lyu323.temproot.WirelessAdbService" android:exported="false" />
     </application>
 </manifest>

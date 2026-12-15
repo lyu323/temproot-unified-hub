@@ -101,6 +101,19 @@ public class EngineRunner {
         say("说明：DirtyFragX / DirtyFrag 走 CVE-2026-43284 页缓存链，"
                 + "由 IpSecManager XFRM + splice 覆写 libc++ 页缓存，完全不需要 Shizuku。");
 
+        // 1.5 ★ 主路径：App 进程内本地链，不需要 ADB 权限 / 无线调试 / Shizuku / root
+        //    上游 DirtyFragX / DirtyFrag 的 ExploitRunner 本来就是这么跑的（ProcessBuilder）
+        LocalRoot local = new LocalRoot(ctx, new LocalRoot.Log() {
+            public void onLog(String x) { say(x); }
+        });
+        for (String st : local.status()) say("[环境] " + st);
+        if (local.run()) {
+            say("✔ 本地链已拿到 root，跳转面具/管理器");
+            jumpManager();
+            return;
+        }
+        say("○ 本地链未拿到 root，转入可选通道与通用候选（不再重复空跑无效命令）");
+
         // 2. Shizuku 探测
         sh.probe();
         say("Shizuku：" + sh.summary());
@@ -124,21 +137,17 @@ public class EngineRunner {
         wa.startDiscovery();
         shell.wireless = wa;
         if (RootBridge.hasRoot()) { shell.su = true; shell.name = "已有 root：su -c"; }
-        else if (wa.connected || wa.connectPort > 0) {
-            String t = wa.shell("id", 6000).trim();
-            if (t.contains("uid=2000") || t.contains("shell")) {
-                shell.name = "内置无线调试 ADB shell（无需 Shizuku）";
-                wa.connected = true;
-            }
+        else if (wa.connected || (wa.connectPort > 0 && wa.testConnect())) {
+            shell.name = "内置无线调试 ADB shell（已验证）";
+            wa.connected = true;
         }
         if (shell.name == null) {
             ShizukuBridge.ExecChannel sc = sh.channel();
-            if (sc != null) { shell.shizuku = sc; shell.name = sc.name; }
-            else if (wa.connectPort > 0) shell.name = "内置无线调试 ADB shell（待验证）";
+            if (sc != null) { shell.shizuku = sc; shell.name = sc.name + "（已验证）"; }
         }
         adb.setChannel(shell.shizuku);
         if (shell.name != null) say("执行通道：" + shell.name);
-        else say("执行通道：暂无 → 请点「一键激活无线调试」在通知栏输入配对码");
+        else say("执行通道：无（本地链不依赖此通道；通用候选需可选 ADB 通道）");
 
         // 3. 多策略 profile 匹配
         List<String> engines = listAssets("engine");
@@ -172,35 +181,11 @@ public class EngineRunner {
         say("候选 " + matches.size() + " 个，按可信度依次尝试");
 
         if (shell.name == null) {
-            say("✘ 无 shell 通道，无法执行载荷。");
-            say("点「一键激活无线调试」→ 通知栏输入 6 位配对码即可，不需要 Shizuku、不需要电脑。");
+            say("○ 没有已验证的 ADB/Shizuku 通道，通用引擎候选跳过（避免刷一堆无效命令）。");
+            say("结论：本机提权只走本地链；若本地链报 patching failed，多为内核已含官方缓解或 /dev/df 未释放，请重启后只跑一次。");
+            say("可选：在「高级」页打开无线调试通道后再来一次，可用其余 26 个引擎做补充尝试。");
+            startWatch();
             return;
-        }
-
-        // 3.5 机型专属：按上游调用约定建立 IpSecTransform 再执行页缓存链载荷
-        //     （SRC_Neo8-PD2301 来自 nemoiwkryang/pd2301-dirtyfrag-root，PD2301/V2301A 实测）
-        String kver = uname.toLowerCase();
-        if ((android.os.Build.MODEL.toLowerCase().contains("v2301")
-                || android.os.Build.MODEL.toLowerCase().contains("pd2301")
-                || kver.contains("g8c3d0d7851ff"))
-                && engines.contains("SRC_Neo8-PD2301")) {
-            say("--- 命中 iQOO Neo8 / PD2301 专属链 ---");
-            List<String> neo = release("SRC_Neo8-PD2301", shell);
-            String bin = "";
-            for (String f : neo) if (f.contains("libdfroot") && f.endsWith(".so")) { bin = f; break; }
-            if (bin.isEmpty()) say("专属 libdfroot.so 未找到");
-            else {
-                say("已释放 " + neo.size() + " 个专属资产，主载荷 " + bin);
-                boolean ok = new IpsecExploit(ctx, new IpsecExploit.Log() {
-                    public void onLog(String x) { say("[IpSec] " + x); }
-                }).run(shell, bin);
-                if (ok) {
-                    say("✔ 专属链执行后检测到 uid=0，跳转面具/管理器");
-                    jumpManager();
-                    return;
-                }
-                say("专属链未拿到 root，继续通用候选");
-            }
         }
 
         // 4. 依次尝试候选（真实可执行 ELF 由构建期索引给出）

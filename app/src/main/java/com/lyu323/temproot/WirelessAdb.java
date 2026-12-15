@@ -171,8 +171,11 @@ public class WirelessAdb {
 
     public List<String> hostCandidates() {
         List<String> r = new ArrayList<String>();
+        // mDNS 广播出来的地址优先（adbd pairing server 常只绑该地址或 [::] ）
+        if (!pairingHost.equals("127.0.0.1")) r.add(pairingHost);
         r.add("127.0.0.1");
-        if (!pairingHost.equals("127.0.0.1") && !r.contains(pairingHost)) r.add(pairingHost);
+        r.add("::1");
+        r.add("localhost");
         try {
             for (Enumeration<NetworkInterface> e = NetworkInterface.getNetworkInterfaces(); e.hasMoreElements();) {
                 for (Enumeration<InetAddress> x = e.nextElement().getInetAddresses(); x.hasMoreElements();) {
@@ -228,17 +231,23 @@ public class WirelessAdb {
                         return true;
                     }
                 } catch (Throwable t) {
-                    String m = t.getMessage() == null ? "" : t.getMessage();
-                    if (m.contains("配对码错误") || m.contains("SPAKE2") || m.contains("PeerInfo")) {
+                    String m = t.getMessage() == null ? t.getClass().getSimpleName() : t.getMessage();
+                    say("· " + host + ":" + p + " → " + m);
+                    if (m.contains("配对码错误") || m.contains("SPAKE2") || m.contains("PeerInfo") || m.contains("decrypt")) {
                         handshake = true;
                         say("✘ " + host + ":" + p + " 握手成功但密钥协商失败：配对码可能错误");
+                    }
+                    if (m.contains("TLS exporter") || m.contains("exporter")) {
+                        lastResult = "TLS 密钥导出不可用（需 Android 11+ Conscrypt）；本版提权无需此通道，可忽略配对失败";
                     }
                 }
             }
         }
+        if (lastResult.startsWith("TLS 密钥导出不可用")) { say("✘ " + lastResult); return false; }
         lastResult = handshake
                 ? "配对码错误：端口与 TLS 握手都正常，请重新打开「使用配对码配对设备」拿新码"
-                : "所有候选端口均被拒绝：请确认「使用配对码配对设备」弹窗保持打开（弹窗关闭后 adbd 不再监听配对端口），然后点通知里的「重新搜索」";
+                : "可选通道配对未完成（系统弹窗关闭后 adbd 不再监听配对端口，且 /proc/net/tcp 对普通 App 有 UID 过滤）。"
+                  + "本版提权已不依赖此通道，可直接回「一键提权」；需要备用通道时保持弹窗打开再点通知的「重新搜索」";
         say("✘ " + lastResult);
         return false;
     }

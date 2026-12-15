@@ -40,7 +40,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * 临时 Root 一键提权引擎 v7.0.0
+ * 临时 Root 一键提权引擎 v9.0.0
  *
  * 把收集到的开源提权项目官方原包全部内置在 assets/loaders/，
  * 自动读取本机内核串与机型，自动匹配该内核对应的 loader，
@@ -51,7 +51,7 @@ import java.util.regex.Pattern;
 public class MainActivity extends Activity {
 
     private static final String[] TABS = {
-            "激活与授权", "提权", "日志"
+            "一键提权", "日志", "高级"
     };
     private static final String AUTHORITY = "com.lyu323.temproot.files";
     private static final String ACTION_INSTALL_DONE = "com.lyu323.temproot.INSTALL_DONE";
@@ -155,7 +155,7 @@ public class MainActivity extends Activity {
     }
     private void renderLog() {
         try {
-            if (current == 2 && logView != null)
+            if (current == 1 && logView != null)
                 logView.setText(logs.isEmpty() ? "等待执行…" : join(logs.toArray(new String[logs.size()]), "\n"));
         } catch (Throwable ignored) {}
     }
@@ -216,7 +216,7 @@ public class MainActivity extends Activity {
         title.setTypeface(null, Typeface.BOLD);
         head.addView(title);
         TextView sub = new TextView(this);
-        sub.setText("内置无线调试 · 一键提权 · v8.0.0");
+        sub.setText("无需 ADB · App 内本地提权链 · v9.0.0");
         sub.setTextColor(Color.parseColor("#C9D8FF"));
         sub.setTextSize(12);
         sub.setPadding(0, dp(3), 0, 0);
@@ -272,25 +272,27 @@ public class MainActivity extends Activity {
         } catch (Throwable ignored) {}
         page.removeAllViews();
         try {
-            if (idx == 0) pageActivate();
-            else if (idx == 1) pageRoot();
-            else pageExecLog();
+            if (idx == 0) pageRoot();
+            else if (idx == 1) pageExecLog();
+            else pageAdvanced();
         } catch (Throwable t) {
             page.addView(label("页面加载失败：" + t.getClass().getSimpleName(), 14, C_BAD));
         }
     }
 
-    // ---------- 0 激活与授权 ----------
-    private void pageActivate() {
+    // ---------- 2 高级（可选通道，不再是提权前置） ----------
+    private void pageAdvanced() {
         final WirelessAdb w = WirelessAdb.get(this);
+        card("可选：无线调试 ADB 通道", "主路径「一键提权」不需要 ADB 权限、不匹配对。"
+                + "这里只作为备用通道，用于让其余引擎在 shell 下补充尝试。", 12, C_TEXT);
         card("权限自检", join(perm.status(), "\n"), 12, C_TEXT);
         Button pa = button("自动获取必要权限", C_LINE);
         pa.setTextColor(C_MAIN);
         pa.setOnClickListener(new View.OnClickListener() { public void onClick(View v) {
-            perm.auto(); toast("已自动申请，稍后点刷新"); } });
+            perm.auto(); toast("已自动申请，稍后刷新"); } });
         page.addView(pa);
-
-        Button go = button("① 一键激活无线调试", C_MAIN);
+        Button go = button("激活无线调试（通知栏输配对码）", C_LINE);
+        go.setTextColor(C_TEXT);
         go.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) {
                 perm.auto();
@@ -314,48 +316,41 @@ public class MainActivity extends Activity {
         page.addView(dev);
         Button rf = button("刷新状态", C_LINE);
         rf.setTextColor(C_SUB);
-        rf.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { select(0); } });
+        rf.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { select(2); } });
         page.addView(rf);
-        card("配对码在哪", "开发者选项 → 无线调试 → 使用配对码配对设备；保持弹窗不关，下拉通知栏输入 6 位码。", 12, C_SUB);
     }
 
-    // ---------- 1 提权 ----------
+    // ---------- 0 一键提权（无需 ADB） ----------
     private void pageRoot() {
-        final WirelessAdb w = WirelessAdb.get(this);
         boolean rooted = RootBridge.hasRoot();
         card("本机状态", (rooted ? "● 已获取 root" : "○ 尚未获取 root") + "\n"
                 + Build.MODEL + "  ·  " + uname + "\n"
-                + "KMI " + AdbBridge.kmiOf(uname, Build.VERSION.RELEASE) + "  ·  "
-                + (w.connected ? "ADB shell 已就绪" : "通道未激活"), 13, rooted ? C_OK : C_TEXT);
-        Button go = button("② 一键获取临时 Root 权限", C_MAIN);
+                + "KMI " + AdbBridge.kmiOf(uname, Build.VERSION.RELEASE), 13, rooted ? C_OK : C_TEXT);
+        LocalRoot lr = new LocalRoot(this, new LocalRoot.Log() {
+            public void onLog(String x) { addLog(x); }
+        });
+        card("本地链自检（不需要 ADB 权限）", join(lr.status(), "\n"), 12, C_TEXT);
+        Button go = button("一键获取临时 Root 权限", C_MAIN);
         go.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) {
-                perm.auto();
+                perm.requestNotifications();
                 if (engine == null) return;
-                if (RootBridge.hasRoot() || w.connected) {
-                    pendingAutoRoot = false; engine.run(uname, Build.MODEL); select(2);
-                } else {
-                    pendingAutoRoot = true;
-                    try {
-                        Intent svc = WirelessAdbService.start(MainActivity.this);
-                        if (Build.VERSION.SDK_INT >= 26) {
-                            try { android.content.Context.class.getMethod("startForegroundService", Intent.class)
-                                    .invoke(MainActivity.this, svc); }
-                            catch (Throwable t) { startService(svc); }
-                        } else startService(svc);
-                    } catch (Throwable ignored) {}
-                    toast("下拉通知栏输配对码，成功后自动继续提权");
-                }
+                engine.run(uname, Build.MODEL);
+                select(1);
+                toast("已开始，日志页看每一步");
             }
         });
         page.addView(go);
-        card("内置引擎", "26 个开源项目 · 541 个内核 profile · 31 个 KMI 模块 · Neo8 专属链（IpSec 页缓存）。", 12, C_SUB);
+        card("怎么跑的", "复刻 DirtyFragX / DirtyFrag 官方链：IpSecManager 建 AES-CBC transform → "
+                + "App 内 ProcessBuilder 执行 libdfroot.so → splice 覆写 libc++ 页缓存 → "
+                + "init 触发 hook → insmod 官方 ko → ksud 启动。"
+                + "全程在本 App 进程内，不需要无线调试、配对码、Shizuku 或电脑。", 12, C_SUB);
         Button mgr = button("打开面具 / 管理器", C_LINE);
         mgr.setTextColor(C_TEXT);
         mgr.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) {
-                String[] ps = {"com.topjohnwu.magisk","me.weishu.kernelsu","io.github.kernelsu.next",
-                        "me.bmax.apatch","com.sukisu.ultra","com.sukisu.nova"};
+                String[] ps = {"com.sukisu.ultra","com.resukisu.resukisu","me.weishu.kernelsu",
+                        "io.github.kernelsu.next","me.bmax.apatch","com.sukisu.nova","com.topjohnwu.magisk"};
                 for (String x : ps) {
                     try {
                         getPackageManager().getPackageInfo(x, 0);

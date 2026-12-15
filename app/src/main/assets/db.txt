@@ -106,3 +106,9 @@ vivo|vivo iQOO vr.ko 内核|DirtyFalg-vr|DONGDERS/DirtyFalg-vr|CVE-2026-43284|�
 vivo|iQOO Z9 Turbo V2352A|RootMyZ9Turbo|Yukaneko520/RootMyZ9Turbo|CVE-2026-98260 + 99491|已实测|预编译 timer/Wacom 二进制，内核 6.1.57/6.1.124/6.1.145
 iQOO|V2301A Neo8|awesome-temporary-root 索引|fynks/awesome-temporary-root|多 CVE|候选|12-14 更新：refresh upstream loader data and add device ports
 通用|索引|LSPrivilege 新增 profile|LSPosed/LSPrivilege|CVE 多|候选|12-07 新增 6.6.98-android15-8-g8bbec8bf8976-ab14106085-4k
+通用|多机型|aapplle/uhidroot|aapplle/uhidroot|CVE-2026-99491|候选|12-15 更新 44★ GPL-2.0；UHIDRoot，内置 60+ profile.json 与 late-load.sh
+通用|iQOO 5.10.246|diting-temp-root|KrisTHL181/diting-temp-root|CVE-2026-99491|候选|12-12 更新；含 ko_syms_5.10.246-diting.txt 与 diting-5.10.246.profile.json
+通用|无特权 XFRM|DirtyInit|combeng6th/DirtyInit|CVE-2026-43284|候选|83★；无特权 XFRM socket 方法，DirtyFragX credits 引用
+通用|arrows/RMX|CVE-2026-98260_nezha|skyrocketingHong/CVE-2026-98260_nezha|CVE-2026-98260|候选|12-14 更新
+通用|NOH-AN00|NOH-AN00-temp-root-magisk|LuckyEnough-Z/NOH-AN00-temp-root-magisk|多 CVE|候选|12-04 更新
+通用|Pico|Dounx/pico-box|Dounx/pico-box|多 CVE|候选|12-14 更新

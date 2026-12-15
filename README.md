@@ -1,4 +1,83 @@
-> **v8.0.0（当前）**：修复配对 ECONNREFUSED、日志不刷新、盲跑 ELF 无参数；
+> **v9.0.0（当前）**：彻底改成「不需要 ADB 权限」的 App 内本地提权链。
+> APK 包名改为 `df.root`（与上游 LKM/bootstrap 硬编码路径一致），
+> 载荷作为 native lib 安装到 nativeLibraryDir，App 内 ProcessBuilder 直接执行。
+
+## v9.0.0 修复与新增
+
+**① 「还是提权不了」的最终根因：包名不对 + 走了 shell 通道**
+读 `mitschud/DirtyFrag` 与 `dugongzi/DirtyFragX` 的 `app/src/main/jni/bootstrap.c`
+才发现两处硬编码：
+
+```
+#define KSUD_STAGE "/data/user_de/0/df.root/ksud"
+#define PREFS_PATH "/data/user_de/0/df.root/shared_prefs/dfroot.xml"
+```
+
+LKM 的 `call_usermodehelper` 与 bootstrap 只会去 `df.root` 包目录找 ksud 和偏好文件。
+之前 APK 包名是 `com.lyu323.temproot` → 即使 LKM 加载成功，bootstrap 也读不到
+`su_manager`、找不到 ksud → 永远拿不到 root。本版 **包名 = df.root**（上游官方包名），
+并把 `su_manager` 等偏好写进 device-protected `shared_prefs/dfroot.xml`。
+
+**② 「不用 adb 权限也可以提权」**
+上游 `ExploitRunner.java` 从来就是 App 进程内跑：
+`File(ctx.applicationInfo.nativeLibraryDir, "libdfroot.so")` +
+`new ProcessBuilder(cmd).start()`，完全不需要 ADB / 无线调试 / Shizuku / 已 root。
+之前 v5~v8 统统把载荷交给 `shell.exec()`，日志里刷了一百多行
+「未建立 ADB shell 通道」就是这个错。
+
+本版新增 `LocalRoot.java`，与上游逐行对齐：
+- `/dev/df` 互斥检查（上游明确：本次启动已 hook 过就必须重启后再跑一次）
+- `persist.log.tag` 首字母 S → 提示把开发者选项「日志缓冲区大小」改非 Off
+- 扫描已装 SU 管理器（DirtyFragX 的 KNOWN_MANAGERS 11 个 + KernelSU Next 等），
+  取其 nativeLibraryDir 的 `libksud.so`（或 >512KB 最大 .so）
+- `stage` ksud 与 libbootstrap.so 到 `createDeviceProtectedStorageContext()` 的父目录
+- 写 `dfroot.xml` 的 `su_manager` / `soft_reboot` / `disable_modules`
+- 反射建 `IpSecTransform`（AES-CBC，发包期间保持打开）
+- `ProcessBuilder` 执行 `libdfroot.so --encap-port --sender-port --spi --aes-key`
+- 逐行回传 `[exp]` 日志，轮询 9 个 `/dev/dfm*` marker 与 `su`，最长 100 秒
+
+载荷通过 `lib/arm64-v8a/*.so` 打进 APK（7 个，含 Neo8 专属
+`artifacts__libdfroot.so` 52,512B、`libbootstrap.so`、DFRoot/DirtyFragX/GhostLock/
+LSPrivilege 主载荷），系统安装时解压到 nativeLibraryDir 并带可执行权限。
+Manifest 显式 `android:extractNativeLibs="true"`。
+
+**③ 配对失败不再是阻塞点**
+v8 的「所有候选端口均被拒绝」有两个叠加原因：系统弹窗关闭后 adbd 停止监听配对端口；
+且 Android 对 `/proc/net/tcp` 做 per-UID 过滤，普通 App 实扫根本看不到 adbd 的监听，
+只能依赖 mDNS 缓存的旧端口。本版把无线调试整体降级为**可选备用通道**，
+主按钮不再触发配对；同时改进候选（mDNS 地址优先、加 `::1` / `localhost`）、
+逐候选打印具体异常、TLS exporter 不可用时给出明确说明。
+
+**④ 去掉假通道**：v8 只要 `connectPort > 0` 就声称「内置无线调试 ADB shell」，
+实际未验证 → 刷一整屏无效命令。现在只在 `testConnect()` 真正通过后才设通道；
+无已验证通道时直接跳过通用候选并给结论，不再空跑。
+
+**⑤ GitHub 继续查找（12 月更新）**
+- `aapplle/uhidroot`（44★，12-15 当天更新）：60+ profile.json + late-load.sh，
+  取 24 个 profile 与脚本入 `SRC_uhidroot-main`
+- `KrisTHL181/diting-temp-root`（12-12）：含
+  `ko_syms_5.10.246-diting.txt`、`diting-5.10.246.profile.json`、exp.c
+  ——与本机 5.10.246 内核串直接相关
+- `combeng6th/DirtyInit`（83★）：无特权 XFRM socket 方法，DirtyFragX credits 引用，
+  含 payload_500/576.bin 与 native 源码
+- `skyrocketingHong/CVE-2026-98260_nezha`、`KrisTHL181/diting-temp-root`、
+  `LuckyEnough-Z/NOH-AN00-temp-root-magisk`、`Dounx/pico-box` 加入索引
+- 合计 **29 引擎 / 541 profile / 31 ko / 50 可执行 ELF / 114 条机型索引**
+
+**⑥ UI**：三页重排为「一键提权 / 日志 / 高级」，首页直接给本地链自检与
+主按钮，配对与权限自检放进「高级」不再挡路。
+
+**安装与边界**
+- 包名由 `com.lyu323.temproot` 改为 `df.root`，**属于新装而非覆盖升级**；
+  建议先卸载旧版。签名密钥未变。
+- 若之前用 DirtyFragX 跑过一次（/dev/df 已存在），**先重启手机再跑一次**，
+  上游明确第二次运行不可能成功。
+- 仍需已安装自带 `libksud.so` 的 SU 管理器（KernelSU / Next / SukiSU / APatch 等），
+  这是 DirtyFragX 官方要求；用户截图里 KernelSU 已装。
+- 内核载荷原封不动来自各上游开源项目，本 APK 未自编 exploit；
+  `patching failed` 属内核已含官方缓解/过新，上游 FAQ 明确无修复。
+
+> v8.0.0（历史）：修复配对 ECONNREFUSED、日志不刷新、盲跑 ELF 无参数；
 > 自动获取必要权限；接入 PD2301/V2301A 专属 IpSec 页缓存链；UI 全部重做。
 
 ## v8.0.0 修复与新增

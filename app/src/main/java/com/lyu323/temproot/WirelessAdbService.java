@@ -97,8 +97,8 @@ public class WirelessAdbService extends Service {
         Notification.Action act = new Notification.Action.Builder(null, "输入配对码", replyIntent())
                 .addRemoteInput(ri).build();
         String txt = w.pairingPort > 0
-                ? "配对端口 " + w.pairingPort + " · 点下方输入配对码"
-                : "请先打开无线调试「使用配对码配对设备」，保持弹窗不关";
+                ? "可选通道 · 配对端口 " + w.pairingPort + " · 点下方输入配对码（提权本身不需要）"
+                : "可选通道 · 请打开「使用配对码配对设备」并保持弹窗不关（提权本身不需要）";
         Notification.Builder nb = base("无线调试激活", txt).addAction(act);
         // 重新搜索：mDNS 服务发现重启，拿到最新配对端口
         try {
