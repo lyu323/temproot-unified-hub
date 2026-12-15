@@ -26,6 +26,8 @@ with zipfile.ZipFile(OUT, 'w', allowZip64=True) as z:
             'assets/官方Release_SHA256SUMS.txt', compress_type=zipfile.ZIP_DEFLATED)
     z.write(os.path.join(ENG, 'profile_index.txt'), 'assets/engine/profile_index.txt',
             compress_type=zipfile.ZIP_DEFLATED)
+    z.write(os.path.join(ENG, 'exec_index.txt'), 'assets/engine/exec_index.txt',
+            compress_type=zipfile.ZIP_DEFLATED)
     tags = sorted(x for x in os.listdir(ENG) if os.path.isdir(os.path.join(ENG, x)))
     for tag in tags:
         d = os.path.join(ENG, tag)

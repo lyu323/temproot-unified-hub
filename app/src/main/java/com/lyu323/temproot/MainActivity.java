@@ -40,7 +40,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * 临时 Root 一键提权引擎 v6.0.0
+ * 临时 Root 一键提权引擎 v7.0.0
  *
  * 把收集到的开源提权项目官方原包全部内置在 assets/loaders/，
  * 自动读取本机内核串与机型，自动匹配该内核对应的 loader，
@@ -51,7 +51,7 @@ import java.util.regex.Pattern;
 public class MainActivity extends Activity {
 
     private static final String[] TABS = {
-            "自动检测", "执行日志", "无线调试", "引擎资产", "面具管理", "项目索引", "环境检测", "风险规则", "关于"
+            "激活与授权", "提权", "日志"
     };
     private static final String AUTHORITY = "com.lyu323.temproot.files";
     private static final String ACTION_INSTALL_DONE = "com.lyu323.temproot.INSTALL_DONE";
@@ -188,7 +188,7 @@ public class MainActivity extends Activity {
         title.setTypeface(null, Typeface.BOLD);
         head.addView(title);
         TextView sub = new TextView(this);
-        sub.setText("自动检测 · 自动适配 · 24 个引擎 · 官方 Shizuku 通道 · 无线调试 · 不装应用 · v6.0.0");
+        sub.setText("自动检测 · 自动适配 · 内置无线调试 · 一键提权 · 不依赖其他 App · v7.0.0");
         sub.setTextColor(Color.parseColor("#BBDEFB"));
         sub.setTextSize(12);
         head.addView(sub);
@@ -240,18 +240,90 @@ public class MainActivity extends Activity {
         } catch (Throwable ignored) {}
         page.removeAllViews();
         try {
-            if (idx == 0) pageDetect();
-            else if (idx == 1) pageExecLog();
-            else if (idx == 2) pageAdb();
-            else if (idx == 3) pageEngines();
-            else if (idx == 4) pageManager();
-            else if (idx == 5) pageIndex();
-            else if (idx == 6) pageEnv();
-            else if (idx == 7) pageRisk();
-            else pageAbout();
+            if (idx == 0) pageActivate();
+            else if (idx == 1) pageRoot();
+            else pageExecLog();
         } catch (Throwable t) {
             page.addView(label("页面加载失败：" + t.getClass().getSimpleName(), 14, C_BAD));
         }
+    }
+
+    // ---------- 0 激活与授权（月虹式四步） ----------
+    private void pageActivate() {
+        final WirelessAdb w = WirelessAdb.get(this);
+        card("内置无线调试激活", "不用电脑、不用 Shizuku。点下面按钮 → 通知栏输入 6 位配对码 → "
+                + "本应用直接以 ADB shell 权限运行提权引擎。", 13, C_TEXT);
+        String[] st = w.status();
+        card("激活流程", join(st, "\n"), 12, C_TEXT);
+        Button go = button("一键激活无线调试（通知栏输入配对码）", C_MAIN);
+        go.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                try {
+                    Intent svc = WirelessAdbService.start(MainActivity.this);
+                    if (Build.VERSION.SDK_INT >= 26) {
+                        try {
+                            android.content.Context.class.getMethod("startForegroundService", Intent.class)
+                                    .invoke(MainActivity.this, svc);
+                        } catch (Throwable t) { startService(svc); }
+                    } else startService(svc);
+                    toast("已发起，下拉通知栏输入配对码");
+                } catch (Throwable t) { toast("启动失败：" + t.getMessage()); }
+            }
+        });
+        page.addView(go);
+        Button dev = button("打开开发者选项 / 无线调试页", C_SUB);
+        dev.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                if (engine != null) engine.adb().openWirelessDebug();
+            }
+        });
+        page.addView(dev);
+        Button refresh = button("刷新状态", C_SUB);
+        refresh.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { select(0); } });
+        page.addView(refresh);
+        card("配对码在哪", "开发者选项 → 无线调试 → 使用配对码配对设备，弹窗里显示 6 位 WLAN 配对码"
+                + "与 IP 地址和端口。下拉通知栏，点本应用通知的「输入配对码」填入即可。", 12, C_SUB);
+    }
+
+    // ---------- 1 提权 ----------
+    private void pageRoot() {
+        boolean rooted = RootBridge.hasRoot();
+        card("本机状态", (rooted ? "✔ 已获取 root（su -c id 返回 uid=0）" : "○ 尚未获取 root") + "\n"
+                + "机型 " + Build.MODEL + "  ·  内核 " + uname + "\n"
+                + "KMI " + AdbBridge.kmiOf(uname, Build.VERSION.RELEASE), 13, rooted ? C_OK : C_TEXT);
+        WirelessAdb w = WirelessAdb.get(this);
+        card("执行通道", w.connected ? "✔ 内置无线调试 ADB shell（无需 Shizuku）"
+                : (engine != null && engine.shizuku().serviceOnline && engine.shizuku().granted
+                    ? "✔ Shizuku shell" : "○ 未激活 → 先去「激活与授权」页点一键激活"), 12, C_TEXT);
+        Button go = button("一键获取临时 Root 权限", C_MAIN);
+        go.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                if (engine == null) return;
+                logs.clear();
+                engine.run(uname, Build.MODEL);
+                toast("已开始，去「日志」页看每一步");
+                select(2);
+            }
+        });
+        page.addView(go);
+        card("内置引擎", "24 个开源项目 · 540 个内核 profile · 21 个 KMI 内核模块 · "
+                + "120 个机型专用载荷。按内核串、KMI、机型自动选，不需要其他 App。", 12, C_SUB);
+        Button mgr = button("打开面具 / 管理器", C_SUB);
+        mgr.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                String[] ps = {"com.topjohnwu.magisk","me.weishu.kernelsu","io.github.kernelsu.next",
+                        "me.bmax.apatch","com.sukisu.ultra","com.sukisu.nova"};
+                for (String x : ps) {
+                    try {
+                        getPackageManager().getPackageInfo(x, 0);
+                        Intent i = getPackageManager().getLaunchIntentForPackage(x);
+                        if (i != null) { i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK); startActivity(i); return; }
+                    } catch (Exception ignored) {}
+                }
+                toast("未检测到管理器");
+            }
+        });
+        page.addView(mgr);
     }
 
     // ---------- 0 自动检测 ----------
@@ -768,7 +840,7 @@ public class MainActivity extends Activity {
         card("固定签名", "证书 SHA-256 92b1bc98…4422a6（signing/temproot.jks），以后覆盖升级签名不变。", 12, C_SUB);
         card("数据与版本", "索引整理自 awesome-temporary-root 品牌页、各项目 README 与 2026-12-15 公开资料。\n"
                 + "状态只是证据等级，不是保证；跑之前请用完整内核串回上游表复核。\n"
-                + "v6.0.0 · com.lyu323.temproot · 除安装未知应用外无其他权限、不联网、不采集数据。", 12, C_SUB);
+                + "v7.0.0 · com.lyu323.temproot · 除安装未知应用外无其他权限、不联网、不采集数据。", 12, C_SUB);
     }
 
     // ---------- 自动适配核心 ----------

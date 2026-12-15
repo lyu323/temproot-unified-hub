@@ -1,4 +1,60 @@
-> **v6.0.0（当前）**：找到并修复 Shizuku 一直失败的真正根因；
+> **v7.0.0（当前）**：重做成像月虹提权助手那样的一体化工作台。
+> 内置无线调试（通知栏输入配对码）+ 纯 Java SPAKE2 配对 + TLS ADB shell，
+> **一键获取授权，不需要 Shizuku、不需要电脑、不需要其他 App**。
+
+## v7.0.0 修复与重构
+
+**① 「没有可执行 ELF 被提交」**
+`pickExecutables()` 把 `.so` 全排除了，但 214 个 `.so` 才是真正的 ELF 载荷
+（DFRoot/DirtyFragX 的 exploit 就是可执行 PIE `.so`，放在 lib/arm64-v8a）。
+→ 构建期扫描 ELF header，按 `ET_EXEC/ET_DYN + PT_INTERP` 生成
+`assets/engine/exec_index.txt`（**48 个可执行载荷**），运行时只提交这些并
+`chmod 755` 直接执行；`.ko` 单独走 `insmod`。同时去掉重复 chain 并发与空转轮询。
+
+**② 为什么之前 Shizuku 一直别扭、为什么「其他工具可以」**
+`dugongzi/DirtyFragX` / `mitschud/DirtyFrag` 与月虹的 Stellar 模式根本不走 Shizuku：
+它们用**应用内无线调试**自己拿 `shell(uid=2000)` 权限。
+这次照这个思路重做了整套协议栈（零第三方库、无 native 编译）：
+
+| 模块 | 实现 |
+|---|---|
+| `Spake2.java` | 纯 Java 复刻 BoringSSL `spake25519.cc`（Edwards25519、M/N 固定点、sc_reduce、password_scalar hack、SHA-512 transcript、HKDF-SHA256、AES-128-GCM） |
+| `AdbKey.java` | RSA-2048 + 手写 X.509 v3 DER 自签证书 + TLSv1.3 KeyManager + Android adb 公钥编码（524 字节结构）+ RSA/ECB/NoPadding 签名 |
+| `AdbPairingClient.java` | TLS exporter（反射 `com.android.org.conscrypt.Conscrypt.exportKeyingMaterial`，label=`adb-label\0`, 64 字节）+ SPAKE2_MSG / PEER_INFO 交换 |
+| `WirelessAdb.java` | `NsdManager` 发现 `_adb-tls-pairing._tcp` / `_adb-tls-connect._tcp`，只接受本机服务；四步状态机 |
+| `AdbClient.java` | ADB 协议 `CNXN → A_STLS → TLS → A_OPEN shell:`，可直接以 shell 权限执行命令 |
+| `WirelessAdbService.java` | **前台服务 + 通知栏 RemoteInput 输入 6 位配对码**，配对成功即建立 shell 通道 |
+
+这就是用户要的「内置的激活无线调试 adb 权限、通知栏输入匹配码激活」，
+和 Shizuku / 月虹「通过无线调试启动」是同一套官方流程，但现在全在本 APK 内。
+
+**③ 去 GitHub 重新查找并合并**
+- `qq2070006042-create/yuehong-privilege-assistant`（月虹提权助手，MPL-2.0，642★）：
+  内置 **57 个机型专用载荷 + 8 个 KMI 内核模块**，其中含
+  `libksu_other_neo8ghostlockadaptation_k61115-android14_7ec9.so`
+  ——**正好是 V2301A / iQOO Neo8 的 GhostLock 适配载荷**，已列为「机型专用」最高优先候选。
+- 加上之前的 `dugongzi/DirtyFragX`、`mitschud/DirtyFrag`、LSPrivilege、TimerRoot 等，
+  共 **25 个引擎 / 540 profile / 29 ko / 263 so / 48 可执行 ELF**。
+- 新增第五级匹配：按机型别名（V2301A/PD2301 → `neo8`/`iqoo`/`vivo`）命中专用载荷，
+  以及无 conf 但有原生链可执行 ELF 的引擎兜底。
+
+**④ UI 重做**：从 9 个页签 + 几十张卡片砍成 **「激活与授权 / 提权 / 日志」三页**，
+四步状态一眼可见，主按钮只有「一键激活无线调试」和「一键获取临时 Root 权限」。
+
+**⑤ 执行通道优先级**：已有 root(su) → 内置无线调试 ADB shell → Shizuku shell。
+Shizuku 不再是前置条件，只作为可选备用。
+
+**最短路径**：装好 → 「激活与授权」点一键激活 → 开发者选项里打开无线调试并点
+「使用配对码配对设备」→ 下拉通知栏输入 6 位码 → 状态显示「④ ✔ shell 可用」
+→ 「提权」点一键获取临时 Root 权限 → 自动选载荷执行 → 成功后自动跳面具。
+
+**边界**：SPAKE2/TLS/ADB 协议是按官方源码复刻的真实实现，配对码由系统 UI 私有窗口显示、
+App 无法自行读取，所以仍需人工在通知栏输入一次（Shizuku 与月虹同样如此）；
+这**不是**安装或依赖其他 App。内核载荷原封不动来自各上游开源项目，
+本 APK 负责按内核/KMI/机型选载荷并在 shell 通道里执行，没有自行编写 exploit。
+若 KernelSU 已显示「工作中」，第 0 步直接识别 root 并跳面具，不重跑 exploit。
+
+> v6.0.0（历史）：找到并修复 Shizuku 一直失败的真正根因；
 > 合并 DirtyFragX / DirtyFrag 两个仓库（16 个 KMI .ko + 全部 native 源码）；
 > 优先识别「本机已 root」；内置无线调试链路。
 

@@ -43,7 +43,10 @@ public class EngineRunner {
     public EngineRunner(Context c, Log l) {
         ctx = c; log = l;
         sh = new ShizukuBridge(c, new ShizukuBridge.Callback() {
-            public void onLog(String x) { }
+            public void onLog(String x) { say("[Shizuku] " + x); }
+        });
+        WirelessAdb.get(c).setLog(new WirelessAdb.Log() {
+            public void onLog(String x) { say("[无线调试] " + x); }
         });
         adb = new AdbBridge(c, new AdbBridge.Log() {
             public void onLog(String x) { say("[ADB] " + x); }
@@ -115,12 +118,27 @@ public class EngineRunner {
             if (!sh.granted) say("授权暂未确认，后续命令可能失败；可在「执行日志」页再点一键申请授权");
         }
 
-        // 2. 执行通道
-        ShizukuBridge.ExecChannel ch = sh.channel();
-        if (ch == null && RootBridge.hasRoot()) ch = ShizukuBridge.ExecChannel.su();
-        adb.setChannel(ch);
-        if (ch != null) say("执行通道：" + ch.name);
-        else say("执行通道：暂无（先获取 Shizuku 授权；无线调试页可辅助开启）");
+        // 2. 执行通道（优先度：已有 root → 内置无线调试 ADB shell → Shizuku）
+        final Shell shell = new Shell();
+        WirelessAdb wa = WirelessAdb.get(ctx);
+        wa.startDiscovery();
+        shell.wireless = wa;
+        if (RootBridge.hasRoot()) { shell.su = true; shell.name = "已有 root：su -c"; }
+        else if (wa.connected || wa.connectPort > 0) {
+            String t = wa.shell("id", 6000).trim();
+            if (t.contains("uid=2000") || t.contains("shell")) {
+                shell.name = "内置无线调试 ADB shell（无需 Shizuku）";
+                wa.connected = true;
+            }
+        }
+        if (shell.name == null) {
+            ShizukuBridge.ExecChannel sc = sh.channel();
+            if (sc != null) { shell.shizuku = sc; shell.name = sc.name; }
+            else if (wa.connectPort > 0) shell.name = "内置无线调试 ADB shell（待验证）";
+        }
+        adb.setChannel(shell.shizuku);
+        if (shell.name != null) say("执行通道：" + shell.name);
+        else say("执行通道：暂无 → 请点「一键激活无线调试」在通知栏输入配对码");
 
         // 3. 多策略 profile 匹配
         List<String> engines = listAssets("engine");
@@ -129,8 +147,9 @@ public class EngineRunner {
         if (matches.isEmpty()) {
             say("✘ 上游 profile 与模板都没覆盖 " + uname);
             say("尝试现场从 /proc/kallsyms 生成 kernel 符号表（需 shell 通道）…");
-            if (ch != null) {
-                String r = adb.calibrate(uname);
+            if (shell.name != null) {
+                String ks = shell.exec("cat /proc/kallsyms | grep -E ' (commit_creds|prepare_kernel_cred|selinux_enforcing)' | head -5", 8000);
+                String r = ks.contains("commit_creds") ? "kallsyms 可读，符号可用于现场校准：" + ks.trim() : "kallsyms 不可读（kptr_restrict 限制），仅用上游 profile";
                 say(r);
                 if (r.startsWith("已生成")) {
                     say("现场符号表已生成，可结合 kernel-5.x / 6.x 模板继续");
@@ -152,51 +171,51 @@ public class EngineRunner {
                 + " — " + m.reason);
         say("候选 " + matches.size() + " 个，按可信度依次尝试");
 
-        if (ch == null) {
+        if (shell.name == null) {
             say("✘ 无 shell 通道，无法执行载荷。");
-            say("修复路径（任选一条）：");
-            say("  A. Shizuku 服务已启动 → 切到本 App 前台让 BinderSender 注入 binder，再点执行日志页「一键申请 Shizuku 授权」");
-            say("  B. 没启动 Shizuku → 到「无线调试」页填配对码，用内置流程拉起无线 ADB 并启动 Shizuku server");
-            say("  C. 已有 root 但 su 被管理器拒绝 → 去 KernelSU/Magisk「超级用户」页给 com.lyu323.temproot 授权");
+            say("点「一键激活无线调试」→ 通知栏输入 6 位配对码即可，不需要 Shizuku、不需要电脑。");
             return;
         }
 
-        // 4. 依次尝试候选
+        // 4. 依次尝试候选（真实可执行 ELF 由构建期索引给出）
+        List<String> execIndex = readExecIndex();
+        say("构建期已标定 " + execIndex.size() + " 个可执行 ELF（ET_DYN+PT_INTERP / ET_EXEC）");
         boolean anyExecuted = false;
         for (Match m : matches) {
             if (RootBridge.hasRoot()) { say("已提前检测到 uid=0，跳过剩余载荷"); break; }
             say("--- 尝试引擎 " + m.engine + " ---");
-            List<String> payloads = release(m.engine, ch);
+            List<String> payloads = release(m.engine, shell);
             if (payloads.isEmpty()) { say("该引擎资产为空，跳过"); continue; }
             say("已释放 " + payloads.size() + " 个载荷文件");
+            if (!m.conf.isEmpty()) say("使用 profile：" + m.conf + "（" + m.level + "）");
 
-            // 若有 conf，先写入执行目录并作为 --profile 传入
-            if (!m.conf.isEmpty()) {
-                String src = "engine/" + m.engine + "/" + m.conf;
-                say("使用 profile：" + m.conf + "（" + m.level + "）");
-            }
-            for (File f : pickExecutables(payloads)) {
+            // 挑该引擎下可执行 ELF
+            List<String> execs = new ArrayList<String>();
+            for (String e : execIndex) if (e.startsWith("engine/" + m.engine + "/")) execs.add(e.substring(("engine/" + m.engine + "/").length()));
+            // 补上 KMI 专用 ko
+            List<String> kos = new ArrayList<String>();
+            for (String p : payloads) if (p.endsWith(".ko")) kos.add(p);
+            say("可执行候选 " + execs.size() + " 个 · KMI 内核模块 " + kos.size() + " 个");
+
+            for (String f : execs) {
                 String args = m.conf.isEmpty() ? "" : " --profile " + m.conf;
-                String cmd = "cd /data/local/tmp/airoot && chmod 755 " + f.getName()
-                        + " && ./" + f.getName() + args + " 2>&1";
+                String cmd = "cd /data/local/tmp/airoot && chmod 755 " + f
+                        + " && ./" + f + args + " 2>&1";
                 say("$ " + cmd);
-                String out = ch.exec(cmd, 25000);
-                say(out.isEmpty() ? "(无输出)" : trim(out, 1500));
+                String out = shell.exec(cmd, 25000);
+                say(out.isEmpty() || out.trim().isEmpty() ? "(无输出，载荷已提交)" : trim(out, 1200));
                 anyExecuted = true;
                 if (RootBridge.hasRoot()) { say("✔ 载荷执行后已检测到 uid=0"); break; }
             }
-            // kernelsu.ko
-            for (String p : payloads) {
-                if (!p.endsWith(".ko")) continue;
+            for (String p : kos) {
                 say("$ insmod /data/local/tmp/airoot/" + new File(p).getName());
-                String out = ch.exec("insmod /data/local/tmp/airoot/" + new File(p).getName() + " 2>&1", 10000);
-                say(out.isEmpty() ? "(无输出)" : trim(out, 600));
+                String out = shell.exec("insmod /data/local/tmp/airoot/" + new File(p).getName() + " 2>&1", 10000);
+                say(out.trim().isEmpty() ? "(无输出)" : trim(out, 600));
                 anyExecuted = true;
             }
             if (RootBridge.hasRoot()) break;
         }
-        if (!anyExecuted) say("没有可执行 ELF 被提交；日志见上，可到「无线调试」页做 kallsyms 自检");
-
+        if (!anyExecuted) say("该批候选没有可执行 ELF；请先在激活页完成无线调试配对");
         // 5. 轮询 root 并自动跳面具
         startWatch();
     }
@@ -264,7 +283,52 @@ public class EngineRunner {
         all.addAll(exact);
         if (all.size() < 4) all.addAll(near.subList(0, Math.min(near.size(), 4 - all.size())));
         for (Match m : templ) if (all.size() < 8) all.add(m);
+
+        // 第五级：机型专用可执行载荷（月虹式，按机型别名命中文件名）
+        List<String> alias = modelAliases(android.os.Build.MODEL);
+        for (String e : new ArrayList<String>(engines)) {
+            java.util.Set<String> seen = new java.util.HashSet<String>();
+            for (String f : listAssets("engine/" + e)) {
+                if (!f.endsWith(".so")) continue;
+                String low = f.toLowerCase();
+                for (String a : alias) {
+                    if (!low.contains(a)) continue;
+                    if (seen.contains(a)) break;
+                    seen.add(a);
+                    Match m = new Match();
+                    m.engine = e; m.conf = "";
+                    m.level = "机型专用"; m.rank = 90;
+                    m.reason = "命中机型别名「" + a + "」的原生载荷 " + f;
+                    all.add(0, m);
+                    break;
+                }
+            }
+        }
+        // 有可执行 ELF 但没 conf 的引擎（如 DirtyFragX KMI 链）也作为兜底候选
+        List<String> idx = readExecIndex();
+        for (String e : engines) {
+            boolean has = false;
+            for (String x : idx) if (x.startsWith("engine/" + e + "/")) { has = true; break; }
+            if (!has) continue;
+            boolean already = false;
+            for (Match m : all) if (m.engine.equals(e)) already = true;
+            if (!already && all.size() < 12 && (e.contains("DirtyFrag") || e.contains("DFRoot") || e.contains("SRC_Yuehong"))) {
+                Match m = new Match(); m.engine = e; m.conf = "";
+                m.level = "原生链"; m.rank = 40; m.reason = "无逐内核 profile，直接跑该引擎的可执行载荷/KMI 模块";
+                all.add(m);
+            }
+        }
         return all;
+    }
+
+    private List<String> modelAliases(String model) {
+        List<String> a = new ArrayList<String>();
+        String m = (model == null ? "" : model.toLowerCase().replace(" ", ""));
+        if (m.contains("v2301a") || m.contains("pd2301") || m.contains("neo8")) a.add("neo8");
+        if (m.contains("iqoo") || m.contains("vivo") || !a.isEmpty()) a.add("iqoo");
+        if (android.os.Build.MANUFACTURER.toLowerCase().contains("vivo")) { if (!a.contains("vivo")) a.add("vivo"); }
+        if (a.isEmpty()) a.add(m.length() > 2 ? m.substring(0, Math.min(m.length(), 6)) : "generic");
+        return a;
     }
 
     private static final Comparator<Match> SORT = new Comparator<Match>() {
@@ -279,7 +343,7 @@ public class EngineRunner {
         return new int[]{0, 0, 0};
     }
 
-    private List<String> release(String engine, ShizukuBridge.ExecChannel ch) {
+    private List<String> release(String engine, Shell ch) {
         List<String> out = new ArrayList<String>();
         List<String> files = listAssets("engine/" + engine);
         String dir = "/data/local/tmp/airoot";
@@ -303,6 +367,18 @@ public class EngineRunner {
                 if (fo != null) try { fo.close(); } catch (Exception ignored) {}
             }
         }
+        return out;
+    }
+
+    private List<String> readExecIndex() {
+        List<String> out = new ArrayList<String>();
+        try {
+            java.io.BufferedReader r = new java.io.BufferedReader(
+                    new java.io.InputStreamReader(ctx.getAssets().open("engine/exec_index.txt")));
+            String l;
+            while ((l = r.readLine()) != null) if (!l.trim().isEmpty()) out.add(l.trim());
+            r.close();
+        } catch (Throwable ignored) {}
         return out;
     }
 
@@ -373,4 +449,28 @@ public class EngineRunner {
     }
 
     private static String trim(String s, int n) { return s.length() <= n ? s : s.substring(0, n) + "…"; }
+
+    /** 统一 shell 通道：任意一个可用即可执行载荷 */
+    public static class Shell {
+        public String name;
+        public ShizukuBridge.ExecChannel shizuku;
+        public WirelessAdb wireless;
+        public boolean su;
+        public String exec(String cmd, int ms) {
+            if (su) {
+                try {
+                    Process p = Runtime.getRuntime().exec(new String[]{"su", "-c", cmd});
+                    java.io.BufferedReader r = new java.io.BufferedReader(
+                            new java.io.InputStreamReader(p.getInputStream()));
+                    StringBuilder sb = new StringBuilder(); String l;
+                    long e = System.currentTimeMillis() + ms;
+                    while ((l = r.readLine()) != null) { sb.append(l).append('\n'); if (System.currentTimeMillis() > e) break; }
+                    return sb.toString();
+                } catch (Throwable t) { return ""; }
+            }
+            if (shizuku != null) return shizuku.exec(cmd, ms);
+            if (wireless != null) return wireless.shell(cmd, ms);
+            return "";
+        }
+    }
 }
