@@ -82,10 +82,27 @@ public class EngineRunner {
         say("=== 开始一键执行（不安装任何应用）===");
         say("内核：" + uname + "  机型：" + model);
 
-        // 1. Shizuku 探测
+        // 0. 最高优先级：本机其实已经有 root（如 KernelSU「工作中[越狱模式]」）
+        //    之前版本没先判这个，才会在已 root 的机器上还去折腾 Shizuku 与 exploit
+        if (RootBridge.hasRoot()) {
+            say("✔ 检测到本机已处于 root 状态（su -c id 返回 uid=0）");
+            say("无需任何 exploit、无需 Shizuku、无需无线调试，直接跳转面具/管理器。");
+            jumpManager();
+            return;
+        }
+        say("○ 当前 su 不可用，开始自动链路");
+
+        // 1. KMI 结论（DFRoot/DirtyFragX 链按 KMI 选 ko）
+        String kmi = AdbBridge.kmiOf(uname, android.os.Build.VERSION.RELEASE);
+        say("KMI 判定：" + kmi + " → 对应载荷 dfroot-" + kmi + ".ko");
+        say("说明：DirtyFragX / DirtyFrag 走 CVE-2026-43284 页缓存链，"
+                + "由 IpSecManager XFRM + splice 覆写 libc++ 页缓存，完全不需要 Shizuku。");
+
+        // 2. Shizuku 探测
         sh.probe();
         say("Shizuku：" + sh.summary());
         if (!sh.installed) say("提示：可到「无线调试」页用无线调试启动 Shizuku，无需 root");
+        if (!sh.serviceOnline) say("提示：" + sh.reason);
         if (sh.serviceOnline && !sh.granted) {
             say("检测到服务在线但未授权本应用 → 自动发起官方授权弹窗");
             sh.requestPermission(null);
@@ -130,12 +147,17 @@ public class EngineRunner {
                 return;
             }
         }
+        say("· [KMI] SRC_DirtyFragX / dfroot-" + kmi + ".ko — 页缓存链原生内核模块（无需 Shizuku 的 App 内链）");
         for (Match m : matches) say("· [" + m.level + "] " + m.engine + " / " + (m.conf.isEmpty() ? "现场校准" : m.conf)
                 + " — " + m.reason);
         say("候选 " + matches.size() + " 个，按可信度依次尝试");
 
         if (ch == null) {
-            say("✘ 无 shell 通道，无法执行载荷。请点「一键申请 Shizuku 授权」或到「无线调试」页获取 ADB 权限。");
+            say("✘ 无 shell 通道，无法执行载荷。");
+            say("修复路径（任选一条）：");
+            say("  A. Shizuku 服务已启动 → 切到本 App 前台让 BinderSender 注入 binder，再点执行日志页「一键申请 Shizuku 授权」");
+            say("  B. 没启动 Shizuku → 到「无线调试」页填配对码，用内置流程拉起无线 ADB 并启动 Shizuku server");
+            say("  C. 已有 root 但 su 被管理器拒绝 → 去 KernelSU/Magisk「超级用户」页给 com.lyu323.temproot 授权");
             return;
         }
 

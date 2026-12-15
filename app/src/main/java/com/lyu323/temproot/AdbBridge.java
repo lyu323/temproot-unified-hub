@@ -6,6 +6,8 @@ import android.net.Uri;
 import android.net.wifi.WifiManager;
 import android.provider.Settings;
 
+import java.io.File;
+
 import java.net.Inet4Address;
 import java.net.InetAddress;
 import java.net.NetworkInterface;
@@ -173,5 +175,78 @@ public class AdbBridge {
     public static String connectCommand(String ip, int port) { return "adb connect " + ip + ":" + port; }
     public static String shizukuStartCommand() {
         return "adb shell sh /storage/emulated/0/Android/data/moe.shizuku.privileged.api/start.sh";
+    }
+
+    /**
+     * 由内核串推 KMI（与 DirtyFragX 的 8 个 prebuilt .ko 命名对齐）。
+     * 例：5.10.246-gki + Android 16 → android12-5.10（截图日志 "Using KMI: android12-5.10"）
+     */
+    public static String kmiOf(String uname, String androidRelease) {
+        java.util.regex.Matcher m = java.util.regex.Pattern
+                .compile("(\\d+)\\.(\\d+)\\.(\\d+)").matcher(uname);
+        int a = 6, b = 1;
+        if (m.find()) { a = Integer.parseInt(m.group(1)); b = Integer.parseInt(m.group(2)); }
+        String kv = a + "." + b;
+        // KMI 由内核大版本决定，与 Android 版本无关（GKI 冻结）
+        if (kv.equals("5.10")) return "android12-5.10";
+        if (kv.equals("5.15")) return "android13-5.15";
+        if (kv.equals("6.1"))  return "android14-6.1";
+        if (kv.equals("6.6"))  return "android15-6.6";
+        if (kv.equals("6.12")) return "android16-6.12";
+        if (kv.equals("6.18")) return "android17-6.18";
+        return "android12-5.10";
+    }
+
+    /** 系统里是否存在可用的 adb 可执行文件（部分工程机/开发机自带） */
+    public String localAdbBinary() {
+        String[] paths = {"/system/bin/adb", "/system/xbin/adb", "/vendor/bin/adb",
+                "/apex/com.android.adbd/bin/adb", ctx.getFilesDir() + "/adb"};
+        for (String p : paths) {
+            File f = new File(p);
+            if (f.exists() && f.canExecute()) return p;
+        }
+        return null;
+    }
+
+    /**
+     * 内置无线调试链路：用系统无线调试页的配对端口/配对码，
+     * 若本机有 adb 可执行文件则直接 pair → connect → 启动 Shizuku server；
+     * 否则生成完整命令并给出直达系统页面的引导。
+     */
+    public String wirelessBootstrap(String pairPort, String code) {
+        String ip = localIp();
+        StringBuilder r = new StringBuilder();
+        r.append("本机 IP：").append(ip).append('\n');
+        String bin = localAdbBinary();
+        if (bin != null && ch != null && !code.isEmpty() && !pairPort.isEmpty()) {
+            String[] cmds = {
+                    bin + " pair " + ip + ":" + pairPort + " " + code,
+                    bin + " connect " + ip + ":" + portOf(ch),
+                    "sh /storage/emulated/0/Android/data/moe.shizuku.privileged.api/start.sh"
+            };
+            r.append("检测到本机 adb：").append(bin).append("\n");
+            for (String c : cmds) {
+                say("$ " + c);
+                String o = ch.exec(c, 20000).trim();
+                r.append("· ").append(c).append(" → ").append(o.isEmpty() ? "已执行" : o.replace('\n', ' ')).append('\n');
+            }
+            r.append("已下发；切回本 App 前台，BinderSender 会把 Shizuku binder 送到内置 provider。");
+        } else {
+            r.append("本机没有可供 App 直接调用的 adb 客户端二进制。\n");
+            r.append("Android 限制：无线调试开关要 signature 级 WRITE_SECURE_SETTINGS，");
+            r.append("配对用 SPAKE2 + TLS 证书由系统 adbd 持有，普通 App 无法自行完成握手。\n");
+            r.append("因此内置流程为「直达系统页 → 填配对码 → 一键复制命令 → 检测 binder 到达」：\n");
+            r.append("  1. ").append(AdbBridge.pairCommand(ip, pairPort.isEmpty() ? "<配对端口>" : pairPort,
+                    code.isEmpty() ? "<6位配对码>" : code)).append('\n');
+            r.append("  2. ").append(AdbBridge.connectCommand(ip, 5555)).append('\n');
+            r.append("  3. ").append(AdbBridge.shizukuStartCommand()).append('\n');
+            r.append("或在 Shizuku 里点「通过无线调试启动」→ 输入配对码 → 切回本 App 前台即可自动获得 binder。");
+        }
+        return r.toString();
+    }
+
+    private int portOf(ShizukuBridge.ExecChannel c) {
+        String p = c.exec("getprop service.adb.tcp.port", 5000).trim();
+        try { return Integer.parseInt(p); } catch (Exception e) { return 5555; }
     }
 }

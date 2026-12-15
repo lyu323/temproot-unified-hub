@@ -6,6 +6,8 @@
 通用|uname -r 精确匹配|LSPrivilege(原 GhostLock App)|LSPosed/LSPrivilege|CVE-2026-43499|候选|84 个内核构建 profile；官方表三星/华为/联发科 0 行
 通用|5.10 5.15 6.1 6.6 6.12|GhostLock App 内核 profile|LSPosed/LSPrivilege|CVE-2026-43499|候选|需管理器自带 libksud.so 或 libapd.so 才能加载模块
 通用|多品牌|Sesame(原 GhostLock r12)|—|43499 + 98260|候选|77 个内置 profile / 38 机型，可从内核镜像现场生成 profile
+通用|DirtyFragX|dugongzi/DirtyFragX|dugongzi/DirtyFragX|CVE-2026-43284|已实测|中文 UI 修复原版逻辑问题；8 个 prebuilt KMI .ko 提交在 app/src/main/jni/ko，GPL-3.0，免 Shizuku
+通用|DirtyFrag 上游|mitschud/DirtyFrag|mitschud/DirtyFrag|CVE-2026-43284|已实测|GPL-2.0-only，8 个 KMI .ko；1.10 起不再内置 ksud，从所选管理器自带 libksud.so 取
 通用|DirtyFrag|DFRoot|diabl0w/DFRoot|CVE-2026-43284|已实测|管理器无关、纯端上，社区称「手雷」
 通用|DirtyFrag|mitschud/DirtyFrag|mitschud/DirtyFrag|CVE-2026-43284|已实测|v1.19，8 个预编译 dfroot 模块，约 285KB APK，不要 Shizuku
 通用|DirtyFrag|DFReroot|—|CVE-2026-43284|实验性|在 packages.xml 留 system-UID App，后续开机直接跑；Galaxy S26 One UI 8.5 实测

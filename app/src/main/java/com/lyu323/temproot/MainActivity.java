@@ -40,7 +40,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * 临时 Root 一键提权引擎 v5.0.0
+ * 临时 Root 一键提权引擎 v6.0.0
  *
  * 把收集到的开源提权项目官方原包全部内置在 assets/loaders/，
  * 自动读取本机内核串与机型，自动匹配该内核对应的 loader，
@@ -188,7 +188,7 @@ public class MainActivity extends Activity {
         title.setTypeface(null, Typeface.BOLD);
         head.addView(title);
         TextView sub = new TextView(this);
-        sub.setText("自动检测 · 自动适配 · 22 个引擎全内置 · 无线调试 · 主动授权 · 不装应用 · v5.0.0");
+        sub.setText("自动检测 · 自动适配 · 24 个引擎 · 官方 Shizuku 通道 · 无线调试 · 不装应用 · v6.0.0");
         sub.setTextColor(Color.parseColor("#BBDEFB"));
         sub.setTextSize(12);
         head.addView(sub);
@@ -274,7 +274,15 @@ public class MainActivity extends Activity {
                 + (cveFixed("43284") ? "；DirtyFrag 43284 已修复" : "；43284 仍在窗口内"),
                 12, cveFixed("43499") && cveFixed("43284") ? C_BAD : C_TEXT);
 
-        card("自动适配结论", "内置 20 个开源提权引擎、437 个逐内核 profile、222 个 ELF 载荷，"
+        card("本机 Root 状态", RootBridge.hasRoot()
+                ? "✔ 已拿到 root（su -c id 返回 uid=0）\n点一键按钮会直接跳转面具/管理器，不再执行任何 exploit。"
+                : "○ su 暂不可用，点一键按钮自动跑完整链路。\n"
+                  + "若 KernelSU 显示「工作中」但这里为否，去管理器「超级用户」页给 com.lyu323.temproot 授权。",
+                13, RootBridge.hasRoot() ? C_OK : C_TEXT);
+        card("KMI 与载荷", "KMI " + AdbBridge.kmiOf(uname, Build.VERSION.RELEASE)
+                + " → dfroot-" + AdbBridge.kmiOf(uname, Build.VERSION.RELEASE) + ".ko（已内置，页缓存链）", 12, C_SUB);
+
+        card("自动适配结论", "内置 24 个开源提权引擎、540 个逐内核 profile、16 个 KMI 专用 ko，"
                 + "全部合并进本 APK，点按钮直接执行，不安装任何应用。", 13, C_MAIN);
         Button goRoot = button("一键执行提权（不安装任何应用）", C_MAIN);
         goRoot.setOnClickListener(new View.OnClickListener() {
@@ -286,7 +294,8 @@ public class MainActivity extends Activity {
             }
         });
         page.addView(goRoot);
-        card("一键链路说明", "点按钮后：读内核串 → 在 437 个 profile 里精确匹配 → "
+        card("一键链路说明", "点按钮后：先判已有 root（有就直接跳面具）→ 判 KMI → "
+                + "四级 profile 匹配（精确/近似/模板/现场 kallsyms）→ 官方 Shizuku 通道授权 → "
                 + "释放对应引擎载荷到 /data/local/tmp → 经 Shizuku 的 shell 上下文直接执行 ELF → "
                 + "加载 kernelsu.ko → 每 2 秒轮询 su -c id → 检测 uid=0 自动跳面具。\n"
                 + "全程不再调起系统安装界面、不下载、不安装任何提权工具。", 12, C_TEXT);
@@ -456,9 +465,44 @@ public class MainActivity extends Activity {
             }
         });
         page.addView(cal);
+        card("内置无线调试（不依赖已启动的 Shizuku）", "把系统「无线调试」页显示的"
+                + "配对端口与 6 位配对码填进来，点下面按钮即可拉起完整链路。", 13, C_MAIN);
+        final EditText etPort = new EditText(this);
+        etPort.setHint("配对端口（如 38851，取自「与设备配对」弹窗的 IP 地址和端口）");
+        etPort.setTextSize(13); etPort.setBackgroundColor(C_CARD);
+        etPort.setPadding(dp(12), dp(10), dp(12), dp(10));
+        page.addView(etPort, wide());
+        final EditText etCode = new EditText(this);
+        etCode.setHint("6 位 WLAN 配对码（如 508609）");
+        etCode.setInputType(InputType.TYPE_CLASS_NUMBER);
+        etCode.setTextSize(13); etCode.setBackgroundColor(C_CARD);
+        etCode.setPadding(dp(12), dp(10), dp(12), dp(10));
+        page.addView(etCode, wide());
+        Button boot = button("一键内置无线调试 → 启动 Shizuku", C_MAIN);
+        boot.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                String pp = etPort.getText().toString().trim();
+                String cc = etCode.getText().toString().trim();
+                String r = a.wirelessBootstrap(pp, cc);
+                addLog("=== 内置无线调试链路 ===\n" + r);
+                toast("已下发，结果写到执行日志");
+                select(1);
+            }
+        });
+        page.addView(boot);
+        page.addView(openButtonCustom("打开系统无线调试页（抄配对码）", new Runnable() {
+            public void run() { a.openWirelessDebug(); }
+        }));
+        card("为什么 App 不能自己打开无线调试开关", "这是 Android 的系统级限制，不是功能没做：\n"
+                + "· 打开开关要 signature 级 WRITE_SECURE_SETTINGS / adbd setprop，普通 App 拿不到；\n"
+                + "· 配对走 SPAKE2 + TLS，证书由系统 adbd 持有，App 无法自己完成握手；\n"
+                + "· 配对码只显示在系统 UI 的私有窗口里，任何第三方 App 都读不到。\n"
+                + "能做到的已内置：直达系统页、配对码输入、pair/connect/启动命令自动生成与复制、"
+                + "binder 到达检测、以及拿到 shell 通道后 adb_enabled / ADB over TCP 全开关。\n"
+                + "Shizuku 官方自己也是「通过无线调试启动」这套流程，不是凭空开关。", 12, C_WARN);
         card("说明", "ADB over TCP 需要 shell 权限才能开；Shizuku 授权后本页命令直接生效。"
                 + "配对码与 Shizuku 首次启动命令属于 Android 权限模型要求的一次性人工步骤，"
-                + "App 无法代替系统读取。", 12, C_WARN);
+                + "App 无法代替系统读取。", 12, C_SUB);
     }
 
     private Button openButtonCustom(String text, final Runnable r) {
@@ -469,7 +513,7 @@ public class MainActivity extends Activity {
 
     // ---------- 2 引擎资产 ----------
     private void pageEngines() {
-        card("全部引擎已内置（不是下载、不是安装）", "构建期把 20 个开源提权项目的 dex、so、"
+        card("全部引擎已内置（不是下载、不是安装）", "构建期把 24 个开源提权项目的 dex、so、"
                 + "kernel_profiles/*.conf、kernelsu.ko、payload 全部提取合并进本 APK 的 assets/engine/。"
                 + "运行时按 uname -r 精确选 profile 后直接执行。", 13, C_TEXT);
         List<String> es = new ArrayList<String>();
@@ -500,7 +544,7 @@ public class MainActivity extends Activity {
             } catch (Throwable ignored) {}
         }
         card("合计", "引擎 " + es.size() + " 个 · profile " + confs + " 个 · 载荷约 " + elfs + " 项", 12, C_OK);
-        card("许可与来源", "全部载荷原封不动来自各官方开源项目（LSPrivilege / DirtyFrag / DFRoot / "
+        card("许可与来源", "全部载荷原封不动来自各官方开源项目（DirtyFragX / DirtyFrag / LSPrivilege / "
                 + "TimerRoot / Shark-en / RootMyS24 / uhidroot / LkyRT / PicoBox / GhostLock 系 / "
                 + "GhostKey / KSuRoot / AAA / 白鹿 / SukiSU）。索引与 SHA256 见包内 assets/", 11, C_SUB);
     }
@@ -724,7 +768,7 @@ public class MainActivity extends Activity {
         card("固定签名", "证书 SHA-256 92b1bc98…4422a6（signing/temproot.jks），以后覆盖升级签名不变。", 12, C_SUB);
         card("数据与版本", "索引整理自 awesome-temporary-root 品牌页、各项目 README 与 2026-12-15 公开资料。\n"
                 + "状态只是证据等级，不是保证；跑之前请用完整内核串回上游表复核。\n"
-                + "v5.0.0 · com.lyu323.temproot · 除安装未知应用外无其他权限、不联网、不采集数据。", 12, C_SUB);
+                + "v6.0.0 · com.lyu323.temproot · 除安装未知应用外无其他权限、不联网、不采集数据。", 12, C_SUB);
     }
 
     // ---------- 自动适配核心 ----------

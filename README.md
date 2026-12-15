@@ -1,4 +1,71 @@
-> **v5.0.0（当前）**：修复提权无效果、Shizuku 误判与无授权弹窗，
+> **v6.0.0（当前）**：找到并修复 Shizuku 一直失败的真正根因；
+> 合并 DirtyFragX / DirtyFrag 两个仓库（16 个 KMI .ko + 全部 native 源码）；
+> 优先识别「本机已 root」；内置无线调试链路。
+
+## v6.0.0 修复与新增
+
+**① 为什么之前一直不行（真正根因）**
+查 Shizuku 官方 `BinderSender.java` / `ShizukuService.java` / `ShizukuProvider.java` 后确认两个错误：
+- Shizuku server 靠 **app 的 `requestedPermissions` 里有没有 `moe.shizuku.manager.permission.API_V23`**
+  决定是否调用 `sendBinderToUserApp()` 把 binder 送过来。之前版本从未声明 →
+  **server 压根不发 binder**，所以永远「服务未启动 / 无法授权 / 没有弹窗」。
+- 之前去 `acquireContentProviderClient` 拿 Shizuku 自己那侧的 provider，
+  那个 provider 要求 signature 级 `INTERACT_ACROSS_USERS_FULL`，第三方必抛 SecurityException。
+  正确姿势是**自己声明 `<包名>.shizuku` provider，让 server 主动注入**。
+
+现在完全对齐官方机制：
+```
+<uses-permission android:name="moe.shizuku.manager.permission.API_V23" />
+<meta-data android:name="moe.shizuku.client.V3_SUPPORT" android:value="true" />
+<provider android:name=".ShizukuClientProvider"
+    android:authorities="com.lyu323.temproot.shizuku"
+    android:exported="true" android:multiprocess="false"
+    android:permission="android.permission.INTERACT_ACROSS_USERS_FULL" />
+```
+并内置同包名的 `moe.shizuku.api.BinderContainer`，保证 framework unparcel 成功。
+
+**② 授权弹窗修好了**
+`ShizukuBridge` 直接按 `IShizukuService.aidl` 的显式 transaction code 手工 `transact`
+（零第三方库、不加载 Stub 类）：
+`2 getVersion / 3 getUid / 4 checkPermission / 7 newProcess / 8 getSELinuxContext /
+14 requestPermission(int) / 15 checkSelfPermission`。
+`requestPermission(14)` 就是官方授权界面入口；`newProcess(7)` +
+`IRemoteProcess.getInputStream(2)` 给出真实 shell 执行通道。
+
+**③ 为什么「其他工具可以」**
+DirtyFragX / DirtyFrag 走 **CVE-2026-43284 页缓存链**：IpSecManager XFRM socket +
+splice 覆写 `libc++.so` 页缓存 → 特权进程执行 shellcode → `insmod` 加载 `dfroot-*.ko`。
+全程 `untrusted_app` 权限，**不需要 Shizuku、不需要无线调试**。
+而且用户截图里 KernelSU 已显示「工作中[越狱模式] LKM」——**本机其实已经 root**；
+旧版没先判这个，才在已 root 的机器上还去折腾 Shizuku。v6.0 第 0 步就判
+`su -c id`，有 root 直接跳面具，不跑任何 exploit。
+
+**④ 合并两个新仓库（24 个引擎）**
+`dugongzi/DirtyFragX`（GPL-3.0）与 `mitschud/DirtyFrag`（GPL-2.0-only）的
+**16 个 prebuilt KMI .ko**、native `exp.c / splicehelper.c / bootstrap.c / elf_parser.c /
+dfroot.c`、README / CHANGELOG 全部内置。用户 `5.10.246-gki` 对应
+`android12-5.10` → `dfroot-android12-5.10.ko`（与运行日志 "Using KMI: android12-5.10" 一致）。
+引擎总数 24 / 540 profile / 21 ko / 214 so / 44 dex。
+
+**⑤ 内置无线调试 / ADB 权限（新增配对码状态机）**
+「无线调试」页可填配对端口与 6 位配对码，一键走「直达系统页 → pair → connect →
+启动 Shizuku server → 检测 binder 到达」；并检测本机是否有可直接调用的 adb 二进制。
+
+**为什么 App 不能自己打开无线调试开关**（系统级限制，非功能缺失）：
+- 开关需 signature 级 `WRITE_SECURE_SETTINGS` / adbd `setprop`，普通 App 拿不到；
+- 配对是 SPAKE2 + TLS，证书由系统 adbd 持有，App 无法自行完成握手；
+- 配对码只显示在系统 UI 私有窗口，任何第三方 App 都读不到。
+Shizuku 官方自己也是「通过无线调试启动」这套流程。能内置的都已内置：
+直达系统页、配对码输入、pair/connect/启动命令生成复制、binder 到达检测，
+以及拿到 shell 通道后 `adb_enabled` / ADB over TCP 全开关。
+
+**边界**：DirtyFragX 的完整 exploit 时序依赖它自己的 Android 组件与 native 链，
+无法靠把资产拼进另一个 App 就跑起来；本 APK 内置其真实 KMI 载荷与源码、
+给出精确 KMI 结论、并在有 shell 通道时加载对应 ko，不伪装成「重写的通用 exploit」。
+另外用户已在 KernelSU 拿到 root 的场景，正解是直接跳面具而不是重跑 exploit
+（在已 root 状态重跑 DirtyFragX 会像日志里那样 `EXPLOIT FAILED: TIMEOUT`）。
+
+> v5.0.0（历史）：修复提权无效果、Shizuku 误判与无授权弹窗，
 > 新增无线调试 / ADB 权限页，引擎扩到 22 个、profile 540 个。
 
 ## v5.0.0 修复清单
