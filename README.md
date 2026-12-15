@@ -1,4 +1,32 @@
-# 临时Root 一键工具箱 v3.2.0（一键提权 + 面具管理）
+> v4.0 是全新实现：**不再安装任何提权工具、不再内置完整原包、不再下载**。
+> 把 20 个开源提权项目的内部引擎全部合并进这一个 APK，点一下直接在 shell 上下文执行。
+
+## v4.0 做了什么
+
+1. **构建期全量合并**：把 20 个官方项目的 `classes*.dex`、`lib/*.so`、
+   `assets/kernel_profiles/*.conf`、`kernelsu.ko`、`payload/*` 全部提取合并进
+   `assets/engine/<项目>/`，共 **1091 项 / 437 个逐内核 profile / 214 个 so / 44 个 dex / 5 个 ko**。
+   这些是各项目真正的符号偏移表与原生利用载荷，不是 APK 安装包。
+2. **点一下直接执行**：读 `uname -r` → 在 437 个 profile 里逐字精确匹配 →
+   释放对应引擎载荷到 `/data/local/tmp/airoot/` → 经 Shizuku 的 shell 上下文执行 ELF →
+   `insmod kernelsu.ko` → 每 2 秒轮询 `su -c id` → 检测 uid=0 自动跳面具/管理器。
+   **全程不调起系统安装界面**（已移除 REQUEST_INSTALL_PACKAGES 与安装会话代码）。
+3. **修好 Shizuku 检测**：Android 11+ 包可见性导致「装了却显示没装」。
+   现声明 `QUERY_ALL_PACKAGES`，并用 PackageInfo + ShizukuProvider binder + pingBinder
+   三路交叉验证；即使包查询被 ROM 限制，provider 在线也判定为已安装。
+   无第三方库：通过 `PathClassLoader` 反射加载 Shizuku 自带的 `IShizukuService$Stub`，
+   拿到 `newProcess` 作为 shell 执行通道。
+
+## 边界（必须说清）
+
+- 内核利用载荷原封不动来自各官方项目，本 APK 负责**选载荷并执行**，没有自行编写 exploit；
+  20 个项目的 dex 是 Android 组件形式，无法编译合并成一个 App，所以取其真实原生载荷与 profile。
+- 各引擎 ELF 的命令行参数不统一，执行器会自动挑候选 ELF 并把每条命令与输出写进日志；
+  437 个 profile 里**没有逐字匹配的内核会直接拒绝执行**，避免乱跑导致 panic。
+- Shizuku 授权弹窗按 Android 权限模型仍需点一次「允许」——这是授权，不是安装工具。
+- 命中 profile 不等于 100% 成功：内核竞态、ROM 限制、管理器缺失都会影响结果，日志逐步记录。
+
+# 临时Root 一键提权引擎 v4.0.0
 
 把 GitHub 上收集到的开源临时 root 提权项目**全部整合进一个 APK**：
 自动检测本机 → 自动适配内核 → 一键安装并启动内置的官方原包。

@@ -1,22 +1,19 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.lyu323.temproot"
-    android:versionCode="5"
-    android:versionName="3.2.0">
+    android:versionCode="6"
+    android:versionName="4.0.0">
     <uses-sdk android:minSdkVersion="23" android:targetSdkVersion="34" />
-    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
-    <application android:label="临时Root一键工具箱" android:allowBackup="true"
+    <!-- Android 11+ 包可见性：查所有已安装包，解决「装了 Shizuku 却显示没装」 -->
+    <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
+    <application android:label="临时Root一键提权引擎" android:allowBackup="true"
         android:theme="@android:style/Theme.Material.Light.DarkActionBar">
         <activity android:name=".MainActivity" android:exported="true"
-            android:label="临时Root一键工具箱">
+            android:label="临时Root一键提权引擎">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
-        <provider android:name=".AssetProvider"
-            android:authorities="com.lyu323.temproot.files"
-            android:exported="true"
-            android:grantUriPermissions="true" />
     </application>
 </manifest>

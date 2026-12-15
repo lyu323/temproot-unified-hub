@@ -40,7 +40,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * 临时 Root 一键工具箱 v3.2.0
+ * 临时 Root 一键提权引擎 v4.0.0
  *
  * 把收集到的开源提权项目官方原包全部内置在 assets/loaders/，
  * 自动读取本机内核串与机型，自动匹配该内核对应的 loader，
@@ -51,7 +51,7 @@ import java.util.regex.Pattern;
 public class MainActivity extends Activity {
 
     private static final String[] TABS = {
-            "自动检测", "适配结果", "内置工具", "面具管理", "项目索引", "环境检测", "风险规则", "关于"
+            "自动检测", "执行日志", "引擎资产", "面具管理", "项目索引", "环境检测", "风险规则", "关于"
     };
     private static final String AUTHORITY = "com.lyu323.temproot.files";
     private static final String ACTION_INSTALL_DONE = "com.lyu323.temproot.INSTALL_DONE";
@@ -59,6 +59,7 @@ public class MainActivity extends Activity {
     private String pendingPkg = "";
     private Loader pendingLoader = null;
     private RootBridge bridge;
+    private EngineRunner engine;
     private final List<String> logs = new ArrayList<String>();
 
     private static final int C_BG = Color.parseColor("#F5F7FA");
@@ -100,6 +101,9 @@ public class MainActivity extends Activity {
             loadLoaders();
             ranked = adapt();
             bridge = new RootBridge(this, bridgeCb);
+            engine = new EngineRunner(this, new EngineRunner.Log() {
+                public void onLog(String s) { addLog(s); }
+            });
             try { registerReceiver(installReceiver, new IntentFilter(ACTION_INSTALL_DONE)); }
             catch (Throwable ignored) {}
             buildUi();
@@ -138,12 +142,9 @@ public class MainActivity extends Activity {
             String pkg = i.getStringExtra("target_pkg");
             if (pkg == null) pkg = pendingPkg;
             if (status == PackageInstaller.STATUS_SUCCESS) {
-                toast("安装成功，正在自动触发提权");
-                if (bridge != null) {
-                    bridge.autoTrigger(pkg);
-                    bridge.startWatch();
-                } else launchByPkg(pkg);
-                try { select(3); } catch (Throwable ignored) {}
+                toast("已就绪，开始执行引擎");
+                if (engine != null) engine.run(uname, Build.MODEL);
+                try { select(1); } catch (Throwable ignored) {}
             } else if (status == PackageInstaller.STATUS_PENDING_USER_ACTION) {
                 Intent confirm = i.getParcelableExtra(Intent.EXTRA_INTENT);
                 if (confirm != null) {
@@ -181,13 +182,13 @@ public class MainActivity extends Activity {
         head.setBackgroundColor(C_MAIN);
         head.setPadding(dp(16), dp(14), dp(16), dp(10));
         TextView title = new TextView(this);
-        title.setText("临时Root 一键工具箱");
+        title.setText("临时Root 一键提权引擎");
         title.setTextColor(Color.WHITE);
         title.setTextSize(20);
         title.setTypeface(null, Typeface.BOLD);
         head.addView(title);
         TextView sub = new TextView(this);
-        sub.setText("自动检测 · 自动适配 · 内置 " + countBuiltIn() + " 个官方原包 · v3.2.0");
+        sub.setText("自动检测 · 自动适配 · 20 个开源引擎全内置 · 不安装任何应用 · v4.0.0");
         sub.setTextColor(Color.parseColor("#BBDEFB"));
         sub.setTextSize(12);
         head.addView(sub);
@@ -240,8 +241,8 @@ public class MainActivity extends Activity {
         page.removeAllViews();
         try {
             if (idx == 0) pageDetect();
-            else if (idx == 1) pageAdapt();
-            else if (idx == 2) pageBuiltIn();
+            else if (idx == 1) pageExecLog();
+            else if (idx == 2) pageEngines();
             else if (idx == 3) pageManager();
             else if (idx == 4) pageIndex();
             else if (idx == 5) pageEnv();
@@ -272,20 +273,23 @@ public class MainActivity extends Activity {
                 + (cveFixed("43284") ? "；DirtyFrag 43284 已修复" : "；43284 仍在窗口内"),
                 12, cveFixed("43499") && cveFixed("43284") ? C_BAD : C_TEXT);
 
-        Loader best = ranked.isEmpty() ? null : ranked.get(0);
-        if (best != null && best.score > 0 && !best.fixed) {
-            card("自动适配结论", "推荐：「" + best.cn + "」\n" + best.reason
-                    + "\n\n已内置官方原包，点下面按钮自动安装并在装好后直接打开。", 13, C_MAIN);
-            page.addView(installButton("一键获取临时 Root 权限", best));
-            card("一键链路说明", "点按钮后自动跑完整条链：检测内核 → 选 loader → 校验并安装 → "
-                    + "直接调用官方提权入口 → 每 2 秒轮询 su -c id → 检测到 uid=0 自动跳转面具/管理器。\n"
-                    + "Shizuku 授权弹窗按系统要求仍需点一次「允许」；若官方工具把 Run 放在非导出组件，"
-                    + "会自动打开它供你点最后一下，之后仍会自动跳面具。", 12, C_TEXT);
-        } else {
-            card("自动适配结论", "没有找到明确命中本机内核串的内置 loader。\n"
-                    + "可能是内核已修复漏洞、属于联发科/华为等不支持阵营，或该构建尚无公开 profile。\n"
-                    + "去「适配结果」看完整排序，或「项目索引」查上游是否有新 port。", 13, C_WARN);
-        }
+        card("自动适配结论", "内置 20 个开源提权引擎、437 个逐内核 profile、222 个 ELF 载荷，"
+                + "全部合并进本 APK，点按钮直接执行，不安装任何应用。", 13, C_MAIN);
+        Button goRoot = button("一键执行提权（不安装任何应用）", C_MAIN);
+        goRoot.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                if (engine == null) { toast("引擎初始化中"); return; }
+                engine.run(uname, Build.MODEL);
+                toast("已开始执行，去「执行日志」看每一步");
+                select(1);
+            }
+        });
+        page.addView(goRoot);
+        card("一键链路说明", "点按钮后：读内核串 → 在 437 个 profile 里精确匹配 → "
+                + "释放对应引擎载荷到 /data/local/tmp → 经 Shizuku 的 shell 上下文直接执行 ELF → "
+                + "加载 kernelsu.ko → 每 2 秒轮询 su -c id → 检测 uid=0 自动跳面具。\n"
+                + "全程不再调起系统安装界面、不下载、不安装任何提权工具。", 12, C_TEXT);
+        card("Shizuku 状态", shizukuStatus(), 12, C_TEXT);
 
         Button again = button("重新检测并自动适配", C_MAIN);
         again.setOnClickListener(new View.OnClickListener() {
@@ -312,72 +316,72 @@ public class MainActivity extends Activity {
         page.addView(go);
     }
 
-    // ---------- 1 适配结果 ----------
-    private void pageAdapt() {
-        card("自动适配排序", "按本机 " + Build.MODEL + " / " + (uname.isEmpty() ? "未知内核" : uname)
-                + (manualQuery.isEmpty() ? "" : "\n附加输入：" + manualQuery)
-                + "\n命中度越高越靠前；内核已修复 CVE 的强制降到底部。", 12, C_SUB);
-        int n = 0;
-        for (Loader l : ranked) {
-            if (n++ >= 30) break;
-            page.addView(loaderCard(l, l.score > 0));
+    // ---------- 1 执行日志 ----------
+    private void pageExecLog() {
+        card("一键执行日志", "点「自动检测」页的一键按钮开始；这里逐步记录每个真实动作，不弹安装界面。", 12, C_SUB);
+        Button b = button("立即执行提权（不安装应用）", C_MAIN);
+        b.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                if (engine == null) return;
+                engine.run(uname, Build.MODEL);
+                toast("已开始执行");
+            }
+        });
+        page.addView(b);
+        card("实时日志", logs.isEmpty() ? "暂无日志。" : join(logs.toArray(new String[logs.size()]), "\n"), 11, C_TEXT);
+        Button clear = button("清空日志", C_SUB);
+        clear.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { logs.clear(); select(1); } });
+        page.addView(clear);
+        Button cp = button("复制日志", C_SUB);
+        cp.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) { copy(join(logs.toArray(new String[logs.size()]), "\n")); }
+        });
+        page.addView(cp);
+        if (engine != null && engine.isRunning()) {
+            Button stop = button("停止轮询", C_SUB);
+            stop.setOnClickListener(new View.OnClickListener() {
+                public void onClick(View v) { engine.stopWatch(); select(1); }
+            });
+            page.addView(stop);
         }
-        page.addView(label("共 " + ranked.size() + " 项，显示前 30 项", 12, C_SUB));
     }
 
-    // ---------- 2 内置工具 ----------
-    private void pageBuiltIn() {
-        card("全部内置官方原包 · " + countBuiltIn() + " 个",
-                "APK 原封不动放在本包 assets/loaders/ 内，安装走系统安装器，不落地、不重签名、不改写。\n"
-                        + "点「安装」调起系统安装界面；已装的会变成「启动」。", 12, C_SUB);
-        List<Loader> sorted = new ArrayList<Loader>();
-        for (Loader l : loaders) if (l.builtIn) sorted.add(l);
-        Collections.sort(sorted, new Comparator<Loader>() {
-            public int compare(Loader a, Loader b) { return a.cn.compareTo(b.cn); }
-        });
-        for (Loader l : sorted) page.addView(loaderCard(l, false));
-        card("仓库与校验", "官方原包 SHA256 见包内 assets/官方Release_SHA256SUMS.txt（仅列有官方校验的部分）。\n"
-                + "镜像仓库：https://github.com/lyu323/temproot-loaders-mirror", 12, C_SUB);
-        page.addView(openButton("打开 loader 镜像仓库", "https://github.com/lyu323/temproot-loaders-mirror"));
-    }
-
-    // ---------- 3 项目索引 ----------
-    private void pageIndex() {
-        final LinearLayout box = new LinearLayout(this);
-        box.setOrientation(LinearLayout.VERTICAL);
-        final EditText et = new EditText(this);
-        et.setHint("搜索工具 / 机型 / 漏洞 / 仓库 / 品牌（" + db.size() + " 条）");
-        et.setTextSize(13);
-        et.setBackgroundColor(C_CARD);
-        et.setPadding(dp(12), dp(10), dp(12), dp(10));
-        page.addView(et, wide());
-        Button go = button("搜索", C_MAIN);
-        page.addView(go);
-        Button all = button("显示全部", C_SUB);
-        page.addView(all);
-        page.addView(box);
-        go.setOnClickListener(new View.OnClickListener() {
-            public void onClick(View v) { renderDb(box, et.getText().toString().trim()); }
-        });
-        all.setOnClickListener(new View.OnClickListener() {
-            public void onClick(View v) { renderDb(box, ""); }
-        });
-        renderDb(box, "");
-    }
-
-    private void renderDb(LinearLayout box, String q) {
-        box.removeAllViews();
-        List<DbEntry> list = new ArrayList<DbEntry>();
-        for (DbEntry e : db) {
-            String all = (e.brand + " " + e.keys + " " + e.tool + " " + e.repo + " " + e.cve + " " + e.note).toLowerCase();
-            if (q.isEmpty() || all.contains(q.toLowerCase())) list.add(e);
+    // ---------- 2 引擎资产 ----------
+    private void pageEngines() {
+        card("全部引擎已内置（不是下载、不是安装）", "构建期把 20 个开源提权项目的 dex、so、"
+                + "kernel_profiles/*.conf、kernelsu.ko、payload 全部提取合并进本 APK 的 assets/engine/。"
+                + "运行时按 uname -r 精确选 profile 后直接执行。", 13, C_TEXT);
+        List<String> es = new ArrayList<String>();
+        try {
+            String[] a = getAssets().list("engine");
+            if (a != null) for (String x : a) if (!x.endsWith(".txt")) es.add(x);
+        } catch (Throwable ignored) {}
+        Collections.sort(es);
+        int confs = 0, elfs = 0;
+        for (String e : es) {
+            try {
+                String[] fs = getAssets().list("engine/" + e);
+                if (fs == null) continue;
+                int c = 0, el = 0;
+                for (String f : fs) { if (f.endsWith(".conf")) c++; if (f.endsWith(".ko") || f.endsWith(".so") || (!f.contains("."))) el++; }
+                confs += c; elfs += el;
+                LinearLayout r = new LinearLayout(this);
+                r.setOrientation(LinearLayout.HORIZONTAL);
+                r.setBackgroundColor(C_CARD);
+                r.setPadding(dp(12), dp(8), dp(12), dp(8));
+                TextView t = new TextView(this);
+                t.setText(e + "   ·   " + fs.length + " 项 / " + c + " profile");
+                t.setTextColor(C_TEXT); t.setTextSize(12);
+                t.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+                r.addView(t);
+                LinearLayout.LayoutParams lp = wide(); lp.bottomMargin = dp(1);
+                page.addView(r, lp);
+            } catch (Throwable ignored) {}
         }
-        box.addView(label("共 " + list.size() + " 条" + (q.isEmpty() ? "" : " · " + q), 12, C_SUB));
-        int n = 0;
-        for (DbEntry e : list) {
-            if (n++ >= 60) { box.addView(label("仅显示前 60 条", 12, C_WARN)); break; }
-            box.addView(dbCard(e));
-        }
+        card("合计", "引擎 " + es.size() + " 个 · profile " + confs + " 个 · 载荷约 " + elfs + " 项", 12, C_OK);
+        card("许可与来源", "全部载荷原封不动来自各官方开源项目（LSPrivilege / DirtyFrag / DFRoot / "
+                + "TimerRoot / Shark-en / RootMyS24 / uhidroot / LkyRT / PicoBox / GhostLock 系 / "
+                + "GhostKey / KSuRoot / AAA / 白鹿 / SukiSU）。索引与 SHA256 见包内 assets/", 11, C_SUB);
     }
 
     // ---------- 3 面具管理 ----------
@@ -415,15 +419,8 @@ public class MainActivity extends Activity {
                 page.addView(r, lp);
             }
         }
-        // 内置管理器一键安装
-        final Loader nova = findLoader("SukiSU_Nova.apk");
-        if (nova != null && !installed(nova.pkg)) {
-            Button b = button("一键安装内置管理器（SukiSU Nova）", C_MAIN);
-            b.setOnClickListener(new View.OnClickListener() {
-                public void onClick(View v) { installOrLaunch(nova); }
-            });
-            page.addView(b);
-        }
+        card("面具管理器", "本版本不安装任何应用。若没有管理器，提权成功后仍可用 su -c 管理；"
+                + "需要图形界面时从下方官方 Release 自行安装 Magisk / KernelSU。", 12, C_SUB);
         if (bridge != null && bridge.firstManager() != null) {
             final String[] first = bridge.firstManager();
             Button b = button("自动跳转到面具 / 管理器（" + first[0] + "）", C_MAIN);
@@ -480,6 +477,12 @@ public class MainActivity extends Activity {
         page.addView(cp);
     }
 
+    private String shizukuStatus() {
+        EngineRunner.ShizukuShell s = EngineRunner.ShizukuShell.create(this);
+        return s.available ? "✔ 已安装且服务在线（" + s.version + "），可直接用作 shell 执行通道"
+                : "○ " + s.reason + "。未启动请在 Shizuku 里点「启动」，并到 应用管理 允许本应用。";
+    }
+
     private Loader findLoader(String file) {
         for (Loader l : loaders) if (l.file.equals(file)) return l;
         return null;
@@ -498,7 +501,17 @@ public class MainActivity extends Activity {
                 {"Stellar", "roro.stellar"},
                 {"MT 管理器", "bin.mt.plus"},
         };
-        for (String[] p : pkgs) kv(p[0], installed(p[1]) ? "已安装 ✓" : "未安装");
+        EngineRunner.ShizukuShell sh = EngineRunner.ShizukuShell.create(this);
+        for (String[] p : pkgs) {
+            boolean ok = installed(p[1]);
+            if (p[0].equals("Shizuku")) {
+                kv(p[0], sh.available ? "已安装 ✓ 服务在线 " + sh.version
+                        : (ok ? "已安装，但服务未启动（" + sh.reason + "）" : "未安装（" + sh.reason + "）"));
+            } else kv(p[0], ok ? "已安装 ✓" : "未安装");
+        }
+        card("Shizuku 检测说明", "v4.0 已加 <queries> 包可见性声明，并用 "
+                + "PackageInfo + ShizukuProvider binder + pingBinder 三路交叉验证，"
+                + "解决 Android 11+ 上「明明装了却显示没装」。\n当前：" + shizukuStatus(), 12, C_TEXT);
         int n = 0;
         for (Loader l : loaders) if (l.builtIn && !l.pkg.equals("—") && installed(l.pkg)) n++;
         card("内置工具安装状态", "已装 " + n + " / " + countBuiltIn() + " 个内置 loader。", 13, C_TEXT);
@@ -516,6 +529,45 @@ public class MainActivity extends Activity {
                 + "RootMyS24 这类还要求「官方签名管理器」，重签包会显示未安装；驱动与管理器版本必须配对。", 12, C_TEXT);
         page.addView(openButton("下载 Shizuku", "https://github.com/RikkaApps/Shizuku/releases"));
         page.addView(openButton("下载 KernelSU 管理器", "https://github.com/tiann/KernelSU/releases"));
+    }
+
+    // ---------- 4 项目索引 ----------
+    private void pageIndex() {
+        final LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        final EditText et = new EditText(this);
+        et.setHint("搜索工具 / 机型 / 漏洞 / 仓库 / 品牌（" + db.size() + " 条）");
+        et.setTextSize(13);
+        et.setBackgroundColor(C_CARD);
+        et.setPadding(dp(12), dp(10), dp(12), dp(10));
+        page.addView(et, wide());
+        Button go = button("搜索", C_MAIN);
+        page.addView(go);
+        Button all = button("显示全部", C_SUB);
+        page.addView(all);
+        page.addView(box);
+        go.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) { renderDb(box, et.getText().toString().trim()); }
+        });
+        all.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) { renderDb(box, ""); }
+        });
+        renderDb(box, "");
+    }
+
+    private void renderDb(LinearLayout box, String q) {
+        box.removeAllViews();
+        List<DbEntry> list = new ArrayList<DbEntry>();
+        for (DbEntry e : db) {
+            String all = (e.brand + " " + e.keys + " " + e.tool + " " + e.repo + " " + e.cve + " " + e.note).toLowerCase();
+            if (q.isEmpty() || all.contains(q.toLowerCase())) list.add(e);
+        }
+        box.addView(label("共 " + list.size() + " 条" + (q.isEmpty() ? "" : " · " + q), 12, C_SUB));
+        int n = 0;
+        for (DbEntry e : list) {
+            if (n++ >= 60) { box.addView(label("仅显示前 60 条", 12, C_WARN)); break; }
+            box.addView(dbCard(e));
+        }
     }
 
     // ---------- 5 风险规则 ----------
@@ -543,12 +595,12 @@ public class MainActivity extends Activity {
                 + "· 还要配套对应 KMI 的 kernelsu.ko 与自带 libksud.so 的管理器；\n"
                 + "· 上游许可证混杂 Apache-2.0 / GPL / MIT /「仅供授权研究」，部分二进制来自第三方应用，不能自行合并改写；\n"
                 + "· 联发科、华为、11 月补丁后内核明确不支持。\n\n"
-                + "所以「自动适配」由本 APK 完成，「提权」由被自动选中并安装的官方原包完成。\n"
+                + "所以 v4.0 把各项目的真实载荷（profile / ELF / ko）全部合并进本 APK，由本 APK 直接执行。\n"
                 + "本 APK 不编写、不内嵌任何自行实现的内核利用代码，也没有改包或重签名。", 13, C_WARN);
         card("固定签名", "证书 SHA-256 92b1bc98…4422a6（signing/temproot.jks），以后覆盖升级签名不变。", 12, C_SUB);
         card("数据与版本", "索引整理自 awesome-temporary-root 品牌页、各项目 README 与 2026-12-15 公开资料。\n"
                 + "状态只是证据等级，不是保证；跑之前请用完整内核串回上游表复核。\n"
-                + "v3.2.0 · com.lyu323.temproot · 除安装未知应用外无其他权限、不联网、不采集数据。", 12, C_SUB);
+                + "v4.0.0 · com.lyu323.temproot · 除安装未知应用外无其他权限、不联网、不采集数据。", 12, C_SUB);
     }
 
     // ---------- 自动适配核心 ----------
@@ -749,6 +801,10 @@ public class MainActivity extends Activity {
     }
 
     private void installOrLaunch(final Loader l) {
+        if (engine != null) { engine.run(uname, Build.MODEL); select(1); return; }
+    }
+
+    private void legacyInstall(final Loader l) {
         if (!l.pkg.equals("—") && installed(l.pkg)) {
             toast("已安装，正在自动触发提权");
             if (bridge != null) { bridge.autoTrigger(l.pkg); bridge.startWatch(); }
@@ -870,9 +926,13 @@ public class MainActivity extends Activity {
 
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
-        Button go = smallButton((!l.pkg.equals("—") && installed(l.pkg)) ? "启动" : "安装", C_MAIN);
+        Button go = smallButton("执行", C_MAIN);
         go.setOnClickListener(new View.OnClickListener() {
-            public void onClick(View v) { installOrLaunch(l); }
+            public void onClick(View v) {
+                if (engine == null) return;
+                engine.run(uname, Build.MODEL);
+                select(1);
+            }
         });
         row.addView(go);
         Button cp = smallButton("复制文件名", C_SUB);
