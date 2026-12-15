@@ -1,4 +1,4 @@
-# 自动适配映射表
+# 自动适配映射表（v3.1 校正版）
 # 文件|中文名|品牌关键词|内核与机型关键词|漏洞链|包名|前置|状态|说明
 LSPrivilege-release.apk|LSPrivilege 通用自动适配 v1.2|xiaomi redmi poco oppo oneplus realme google pixel meizu sony motorola nothing asus honor|5.10 5.15 6.1 6.6 6.12 6.18 uname|CVE-2026-43499|org.lsposed.lsprivilege|Shizuku + 自带 libksud.so 的管理器|已实测|84 个内核构建 profile，按 uname -r 自动选链；可解析 OTA / boot.img 现场生成 profile；官方表三星/华为/联发科 0 行
 Shark-en_2.6.2.apk|Shark-en 2.6.2 一键多管理器|oneplus oppo realme xiaomi redmi poco nubia|6.1.157 6.6.118 6.12.38 6.12.58 6.12.69 6.18.21|CVE-2026-98260|com.shark.kty|Stellar 或 Shizuku|已实测|12-15 当天发；七管理器热切换；上游源码已删仅发二进制
@@ -9,16 +9,14 @@ RootMyS24-s24.apk|RootMyS24 S24 专用|samsung|6.1.145 6.1.162 S9280 S9210 S9260
 uhidroot-v1.4.1.apk|uhidroot v1.4.1|oneplus oppo|6.6.118 6.12.58 uhid|CVE-2026-99491|com.uhidroot.app|Shizuku shell 通道|已实测|12-15 发；Wacom HID UAF 新链
 uhidroot-v1.3.1.apk|uhidroot v1.3.1 旧版|oneplus oppo|6.6.118 uhid|CVE-2026-99491|com.uhidroot.app|Shizuku shell 通道|候选|社区备份包版，与 v1.4.1 同包名，二选一
 JANUS-K90-1.8.1.apk|JANUS-K90 K90 专用|xiaomi redmi|6.6.118 ab16143355 K90 SM8750|CVE-2026-99491|com.mingzun09.k90root|Shizuku + KSU 管理器|已实测|手机 APK + Windows 工具双入口；内核串逐字匹配
-LkyRT-1.6.0.apk|LkyRT vivo X300 一键|vivo|6.12.58 PD2509 V2509A X300|99491 + 98260|—|Shizuku / Stellar + SukiSU Nova|已实测|99491 主链 8–20 秒，成功率约 50%；支持软重启激活模块
-PicoBox.apk|PicoBox 头显工具箱|pico|6.12.58 swan B3110|CVE-2026-99491|—|Shizuku shell 通道|已实测|PICO Space Pro；常驻 root daemon + Root 命令台
-GhostKey_1.2.0.apk|GhostKey 98260 一键|samsung oneplus oppo honor|6.1.162 6.6.118 98260|CVE-2026-98260|—|Shizuku / ADB|候选|带 FailureDiagnoser 校准、profile、tracefs 专项诊断
-GhostLock-release.apk|GhostLock 原版 APK|oneplus oppo xiaomi redmi|6.1 6.6 6.12|CVE-2026-43499|—|Shizuku + KSU 管理器|候选|LSPrivilege 前身，社区备份包留存
-GhostLock-gb.apk|GhostLock 改版|vivo iqoo|6.6 6.1|CVE-2026-43499|—|Shizuku + KSU 管理器|候选|社区改版，来源见备份包
-GhostLock-PD2118.apk|GhostLock PD2118 专用|vivo iqoo|PD2118 5.10 6.1|CVE-2026-43499|—|Shizuku|候选|iQOO 老机型专用载荷
-KSuRoot-4.1.2.apk|KSuRoot 4.1.2 大包|xiaomi redmi poco oneplus oppo vivo iqoo|5.10 5.15 6.1 6.6 6.12|CVE-2026-43499|—|Shizuku + 管理器|候选|65MB 内置多机型 target，社区备份包留存
-AAA-临时ROOT-2.1.apk|AAA 临时 ROOT 2.1|samsung galaxy|6.1 6.6 6.12|CVE-2026-43284|—|端上|候选|社区备份包，43284 链
-DirtyFragX-v2.0.0.apk|DirtyFragX 2.0.0|samsung galaxy|6.1 6.6 6.12|CVE-2026-98260|—|端上|候选|备份包 98260 目录下的 DirtyFrag 衍生
-白鹿提权助手_20.0.apk|白鹿提权助手 20.0|oneplus oppo realme xiaomi|6.1.157 6.6.118 6.12.38|CVE-2026-98260|—|Shizuku / Stellar|候选|98260 链一键助手
-SukiSU_Nova.apk|SukiSU Nova 管理器|通用|管理器|—|—|管理器本体|配套|不是 exploit，是自带 libksud.so 的管理器，给 loader 配套用
-GTPro-TempRoot.apk|GTPro-TempRoot 荣耀 GT Pro|honor|6.6.139 abogki586174352 PPG-AN00|CVE-2026-99491|—|ADB CLI 或 Shizuku + KSU 3.3.1|已实测|内核串逐字匹配；成功后自动恢复 SELinux Enforcing
-临时Root统一调度台-v2.0.apk|临时Root 统一调度台（索引辅助）|通用|索引|—|com.lyu323.temproot|无|配套|内核串自查与选型索引，不含提权代码
+LkyRT-1.6.0.apk|LkyRT vivo X300 一键|vivo iqoo|6.12.58 PD2509 V2509A X300|99491 + 98260|com.fj.lkyrt|Shizuku / Stellar + SukiSU Nova|已实测|99491 主链 8–20 秒，成功率约 50%；支持软重启激活模块
+PicoBox.apk|PicoBox 头显工具箱|pico|6.12.58 swan B3110|CVE-2026-99491|com.dounx.picobox|Shizuku shell 通道|已实测|PICO Space Pro；常驻 root daemon + Root 命令台
+GhostKey_1.2.0.apk|GhostKey 98260 一键|samsung oneplus oppo honor|6.1.162 6.6.118 98260|CVE-2026-98260|com.GhostKey.app|Shizuku / ADB|候选|带 FailureDiagnoser 校准、profile、tracefs 专项诊断
+GhostLock-release.apk|GhostLock 原版 APK|oneplus oppo xiaomi redmi|6.1 6.6 6.12|CVE-2026-43499|com.ghostlock.app|Shizuku + KSU 管理器|候选|LSPrivilege 前身，社区备份包留存
+GhostLock-gb.apk|GhostLock 改版|vivo iqoo|6.6 6.1|CVE-2026-43499|com.ghostlock.app|Shizuku + KSU 管理器|候选|社区改版，与 GhostLock 原版同包名，二选一
+GhostLock-PD2118.apk|GhostLock PD2118 专用|vivo iqoo|PD2118|CVE-2026-43499|dev.pd2118.ghostlock|Shizuku|候选|仅 iQOO PD2118 老机型；非该机型请勿安装
+KSuRoot-4.1.2.apk|KSuRoot 4.1.2 大包|xiaomi redmi poco oneplus oppo vivo iqoo|5.10 5.15 6.1 6.6 6.12|CVE-2026-43499|com.ting.root|Shizuku + 管理器|候选|65MB 内置多机型 target，社区备份包留存
+AAA-临时ROOT-2.1.apk|AAA 临时 ROOT 2.1|samsung galaxy|6.1 6.6 6.12|CVE-2026-43284|com.yg.unified.root|端上|候选|社区备份包，43284 链
+DirtyFragX-v2.0.0.apk|DirtyFragX 2.0.0|samsung galaxy|6.1 6.6 6.12|CVE-2026-98260|df.root|端上|候选|备份包 98260 目录下的 DirtyFrag 衍生；与 DirtyFrag 同包名
+白鹿提权助手_20.0.apk|白鹿提权助手 20.0|oneplus oppo realme xiaomi|6.1.157 6.6.118 6.12.38|CVE-2026-98260|com.FYLROOT|Shizuku / Stellar|候选|98260 链一键助手
+SukiSU_Nova.apk|SukiSU Nova 管理器|通用|管理器|—|com.sukisu.nova|管理器本体|配套|不是 exploit，是自带 libksud.so 的管理器，给 loader 配套用

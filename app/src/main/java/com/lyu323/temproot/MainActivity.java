@@ -1,10 +1,15 @@
 package com.lyu323.temproot;
 
 import android.app.Activity;
+import android.app.PendingIntent;
+import android.content.BroadcastReceiver;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
+import android.content.IntentSender;
+import android.content.pm.PackageInstaller;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.graphics.Typeface;
@@ -26,6 +31,7 @@ import java.io.BufferedReader;
 import java.io.FileReader;
 import java.io.InputStream;
 import java.io.InputStreamReader;
+import java.io.OutputStream;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
@@ -48,6 +54,10 @@ public class MainActivity extends Activity {
             "自动检测", "适配结果", "内置工具", "项目索引", "环境检测", "风险规则", "关于"
     };
     private static final String AUTHORITY = "com.lyu323.temproot.files";
+    private static final String ACTION_INSTALL_DONE = "com.lyu323.temproot.INSTALL_DONE";
+    private static final int FLAG_IMMUTABLE = 67108864; // Android 12+ 显式要求
+    private String pendingPkg = "";
+    private Loader pendingLoader = null;
 
     private static final int C_BG = Color.parseColor("#F5F7FA");
     private static final int C_CARD = Color.WHITE;
@@ -87,11 +97,43 @@ public class MainActivity extends Activity {
             readDevice();
             loadLoaders();
             ranked = adapt();
+            try { registerReceiver(installReceiver, new IntentFilter(ACTION_INSTALL_DONE)); }
+            catch (Throwable ignored) {}
             buildUi();
         } catch (Throwable t) {
             setContentView(fallback(t));
         }
     }
+
+    @Override
+    protected void onDestroy() {
+        try { unregisterReceiver(installReceiver); } catch (Throwable ignored) {}
+        super.onDestroy();
+    }
+
+    private final BroadcastReceiver installReceiver = new BroadcastReceiver() {
+        @Override
+        public void onReceive(Context c, Intent i) {
+            int status = i.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE);
+            String pkg = i.getStringExtra("target_pkg");
+            if (pkg == null) pkg = pendingPkg;
+            if (status == PackageInstaller.STATUS_SUCCESS) {
+                toast("安装成功，正在打开官方工具");
+                launchByPkg(pkg);
+                try { select(0); } catch (Throwable ignored) {}
+            } else if (status == PackageInstaller.STATUS_PENDING_USER_ACTION) {
+                Intent confirm = i.getParcelableExtra(Intent.EXTRA_INTENT);
+                if (confirm != null) {
+                    try { confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK); startActivity(confirm); }
+                    catch (Throwable ignored) {}
+                }
+            } else {
+                String msg = i.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE);
+                toast("会话安装未完成：" + (msg == null ? "状态码 " + status : msg) + "，改走系统安装界面");
+                if (pendingLoader != null) installViaIntent(pendingLoader);
+            }
+        }
+    };
 
     private View fallback(Throwable t) {
         LinearLayout l = new LinearLayout(this);
@@ -209,8 +251,11 @@ public class MainActivity extends Activity {
         Loader best = ranked.isEmpty() ? null : ranked.get(0);
         if (best != null && best.score > 0 && !best.fixed) {
             card("自动适配结论", "推荐：「" + best.cn + "」\n" + best.reason
-                    + "\n\n已内置原包，点下面按钮即可安装并启动。", 13, C_MAIN);
-            page.addView(installButton("安装并启动推荐工具", best));
+                    + "\n\n已内置官方原包，点下面按钮自动安装并在装好后直接打开。", 13, C_MAIN);
+            page.addView(installButton("一键获取临时 Root 权限", best));
+            card("一键链路说明", "本工具箱负责：自动检测内核 → 自动选 loader → 安装 → 自动打开。\n"
+                    + "真正触发提权的是被打开的官方工具（内核利用载荷必须在对应官方包内运行），"
+                    + "进去后点它的「Run / 开始提权」即可，`su -c id` 返回 uid=0 就是成功。", 12, C_TEXT);
         } else {
             card("自动适配结论", "没有找到明确命中本机内核串的内置 loader。\n"
                     + "可能是内核已修复漏洞、属于联发科/华为等不支持阵营，或该构建尚无公开 profile。\n"
@@ -397,8 +442,28 @@ public class MainActivity extends Activity {
                 l.fixed = true; s -= 40;
                 why.append("内核已修复 ").append(l.cve).append(" −40；");
             } else l.fixed = false;
-            if (l.cn.contains("管理器") || l.cn.contains("索引辅助")) s -= 8;
-            if (l.pkg.equals("—") && l.cn.contains("管理器")) s -= 8;
+            // 官方已实测优先、社区候选降级、纯配套件靠后
+            if (l.status.contains("已实测")) s += 8;
+            if (l.status.contains("候选")) s -= 6;
+            if (l.status.contains("配套")) s -= 30;
+            // 强机型专用包：必须精确命中该机型/内核标识，否则不推荐
+            String[] strong = {"pd2118", "k90", "s9280", "s9210", "s9260", "s928b",
+                    "x300", "pd2509", "v2509a", "swan", "b3110", "ppg-an00",
+                    "ab16143355", "abogki586174352"};
+            boolean special = false, specialHit = false;
+            String probe = (l.keys + " " + l.cn).toLowerCase();
+            for (String t : strong) {
+                if (probe.contains(t)) {
+                    special = true;
+                    if (m.contains(t) || q.contains(t) || u.contains(t)) specialHit = true;
+                }
+            }
+            if (special && !specialHit) {
+                s -= 30;
+                why.append("专用机型未命中 −30；");
+            }
+            // 同包名多版本：旧版/社区衍生让位给官方版
+            if (l.status.contains("候选") && samePkgBetter(l)) s -= 10;
             l.score = s;
             l.reason = why.length() == 0 ? "仅按默认顺序（无关键词命中，请人工核对内核串）" : why.toString();
             out.add(l);
@@ -407,6 +472,14 @@ public class MainActivity extends Activity {
             public int compare(Loader a, Loader c) { return c.score - a.score; }
         });
         return out;
+    }
+
+    private boolean samePkgBetter(Loader me) {
+        for (Loader x : loaders) {
+            if (x == me || !x.builtIn || !x.pkg.equals(me.pkg)) continue;
+            if (x.status.contains("已实测") && me.status.contains("候选")) return true;
+        }
+        return false;
     }
 
     private int[] kernel() {
@@ -542,21 +615,99 @@ public class MainActivity extends Activity {
 
     private void installOrLaunch(final Loader l) {
         if (!l.pkg.equals("—") && installed(l.pkg)) {
-            try {
-                Intent i = getPackageManager().getLaunchIntentForPackage(l.pkg);
-                if (i != null) { i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK); startActivity(i); toast("已启动 " + l.cn); return; }
-            } catch (Throwable ignored) {}
+            toast("已安装，正在打开 " + l.cn);
+            launchByPkg(l.pkg);
+            return;
         }
+        if (!assetValid(l)) {
+            toast("内置原包校验失败，无法安装：" + l.file);
+            return;
+        }
+        pendingPkg = l.pkg;
+        pendingLoader = l;
+        try {
+            installViaSession(l);
+        } catch (Throwable t) {
+            toast("会话安装不可用（" + t.getClass().getSimpleName() + "），改走系统安装界面");
+            installViaIntent(l);
+        }
+    }
+
+    /** 安装前自检：资产可读、长度正确、ZIP 魔数为 PK */
+    private boolean assetValid(Loader l) {
+        InputStream in = null;
+        try {
+            android.content.res.AssetFileDescriptor afd = getAssets().openFd("loaders/" + l.file);
+            long len = afd.getLength();
+            afd.close();
+            if (len <= 1024) return false;
+            in = getAssets().open("loaders/" + l.file);
+            byte[] h = new byte[2];
+            if (in.read(h) != 2 || h[0] != 'P' || h[1] != 'K') return false;
+            l.size = len;
+            return true;
+        } catch (Throwable t) {
+            return false;
+        } finally {
+            if (in != null) try { in.close(); } catch (Exception ignored) {}
+        }
+    }
+
+    /** 主通道：PackageInstaller 会话，把资产字节全量写入，绕开 content:// 区间描述符 */
+    private void installViaSession(final Loader l) throws Exception {
+        PackageInstaller pi = getPackageManager().getPackageInstaller();
+        PackageInstaller.SessionParams params =
+                new PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL);
+        if (!l.pkg.equals("—")) params.setAppPackageName(l.pkg);
+        final int sid = pi.createSession(params);
+        PackageInstaller.Session session = pi.openSession(sid);
+        OutputStream out = null;
+        InputStream in = null;
+        try {
+            out = session.openWrite("base.apk", 0, -1);
+            in = getAssets().open("loaders/" + l.file);
+            byte[] buf = new byte[256 * 1024];
+            long written = 0;
+            int n;
+            while ((n = in.read(buf)) > 0) { out.write(buf, 0, n); written += n; }
+            session.fsync(out);
+            if (written != l.size) throw new java.io.IOException("写入字节数不符 " + written + "/" + l.size);
+        } finally {
+            if (in != null) try { in.close(); } catch (Exception ignored) {}
+            if (out != null) try { out.close(); } catch (Exception ignored) {}
+        }
+        Intent cb = new Intent(ACTION_INSTALL_DONE).putExtra("target_pkg", l.pkg);
+        PendingIntent pi2 = PendingIntent.getBroadcast(this, sid, cb,
+                PendingIntent.FLAG_UPDATE_CURRENT | FLAG_IMMUTABLE);
+        try {
+            session.commit(pi2.getIntentSender());
+            toast("正在安装 " + l.cn + "，请在系统弹窗确认");
+        } finally {
+            try { session.close(); } catch (Exception ignored) {}
+        }
+    }
+
+    /** 备用通道：Provider 已导出独立文件（startOffset=0），兼容国产 ROM 安装器 */
+    private void installViaIntent(final Loader l) {
         try {
             Uri u = Uri.parse("content://" + AUTHORITY + "/loaders/" + Uri.encode(l.file));
             Intent i = new Intent(Intent.ACTION_VIEW);
             i.setDataAndType(u, "application/vnd.android.package-archive");
             i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
             startActivity(i);
-            toast("请在系统安装界面点「安装」，装完回来点「启动」");
+            toast("请在系统安装界面点「安装」，装完回来会自动打开");
         } catch (Throwable t) {
             toast("调起安装失败：" + t.getClass().getSimpleName());
         }
+    }
+
+    private void launchByPkg(String pkg) {
+        if (pkg == null || pkg.equals("—")) return;
+        try {
+            Intent i = getPackageManager().getLaunchIntentForPackage(pkg);
+            if (i != null) { i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK); startActivity(i); }
+            else toast("已安装但没有启动入口");
+        } catch (Throwable t) { toast("启动失败：" + t.getClass().getSimpleName()); }
     }
 
     // ---------- 卡片 ----------
