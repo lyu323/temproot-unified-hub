@@ -1,0 +1,100 @@
+# 临时 Root 适配离线索引（2026-12-15 整理）
+# 格式：品牌 | 匹配关键词 | 工具 / loader | 官方仓库 | 漏洞链 | 状态 | 说明
+# 状态：已实测 / 候选 / 实验性 / 不支持
+# 匹配的是「机型 + 内核串」，不是机型白名单；内核串必须逐字对上才能跑。
+
+通用|uname -r 精确匹配|LSPrivilege(原 GhostLock App)|LSPosed/LSPrivilege|CVE-2026-43499|候选|84 个内核构建 profile；官方表三星/华为/联发科 0 行
+通用|5.10 5.15 6.1 6.6 6.12|GhostLock App 内核 profile|LSPosed/LSPrivilege|CVE-2026-43499|候选|需管理器自带 libksud.so 或 libapd.so 才能加载模块
+通用|多品牌|Sesame(原 GhostLock r12)|—|43499 + 98260|候选|77 个内置 profile / 38 机型，可从内核镜像现场生成 profile
+通用|DirtyFrag|DFRoot|diabl0w/DFRoot|CVE-2026-43284|已实测|管理器无关、纯端上，社区称「手雷」
+通用|DirtyFrag|mitschud/DirtyFrag|mitschud/DirtyFrag|CVE-2026-43284|已实测|v1.19，8 个预编译 dfroot 模块，约 285KB APK，不要 Shizuku
+通用|DirtyFrag|DFReroot|—|CVE-2026-43284|实验性|在 packages.xml 留 system-UID App，后续开机直接跑；Galaxy S26 One UI 8.5 实测
+通用|98260|TimerRoot|MVN123123123123123/TimerRoot|CVE-2026-98260|已实测|ADB 无线调试或 Shizuku 双入口，按完整内核串匹配 .conf
+通用|98260|Shark|kpgc10kai/Shark-en|CVE-2026-98260|已实测|上游 Yunnijian/Shark 已删源码，仅 Shark-Releases 发二进制；fork 支持七管理器热切换
+通用|98260|GhostKey|Again1996-bit/CVE-2026-98260-GhostKey|CVE-2026-98260|候选|带 FailureDiagnoser 校准/profile/tracefs 专项诊断
+通用|98260|ExtractKit|subtle-profound/extractkit|CVE-2026-98260 + 98937 标定|候选|Honor/MagicOS 74 个内核 profile、79 单测、fwbox 拉官方包
+通用|多方法|yuehong-privilege-assistant|—|多引擎|候选|整合 Stellar 无线调试、DirtyFalg-vr、GhostLock、GhostKey、vivo/iQOO 有线 OTG
+通用|99491|uhidroot|aapplle/uhidroot|CVE-2026-99491|候选|Wacom HID UAF 链，v1.3.1-arm64
+通用|Android 17|LSPromise|—|CVE-2026-49881 + DirtyFrag|实验性|untrusted_app → KernelSU，无需 Shizuku，Pixel 10 首个 Android 17 版验证
+通用|99491|temproot-tools-backup|nmsglmg/temproot-tools-backup|多 CVE|候选|按 CVE 分目录的社区备份包，含 GhostKey/KSuRoot/DirtyFragX/TimerRoot 等 APK
+通用|索引|awesome-temporary-root|fynks/awesome-temporary-root|全部|候选|按品牌分页的权威索引，标 Tested / Experimental / Not supported
+通用|索引|Droid Rooter 机型查询|droidrooter.com|全部|候选|按 loader 查机型与内核的单页查询
+
+三星|S25 S25+ S25 Ultra 6.6.98|Root My Galaxy|BuSung-dev/Root-My-Galaxy|CVE-2026-43499|已实测|仅骁龙版；payload 按机型+内核独立分发
+三星|S24 Ultra SM-S9280 6.1.145|RootMyS24|NanoTurtle1145/root-my-s24|43499 + 98260|已实测|细到 S9280ZCS6DZF2 这类构建号；Knox 不熔断
+三星|S24 Ultra SM-S928B 6.1.162|SamTimer|RiosWesley/SamTimer|CVE-2026-98260|已实测|KernelSU 3.2.5 KDP 补丁版；3.3.x LKM 会 panic
+三星|S24 S24+ S24 Ultra EZIF EZK1|RootMyS24 98260 引擎|NanoTurtle1145/root-my-s24|CVE-2026-98260|已实测|每次开机只有一次机会，失败须重启再试
+三星|Galaxy S26|ghostlock-s26|1ndevelopment/ghostlock-s26|CVE-2026-43499|候选|Galaxy S26 系列专用包装器
+三星|S22 S26 Z Fold8|GhostSam|snothin/GhostSam|DirtyFrag|候选|ADB 方式，每 KMI 一个 DirtyFrag 模块
+三星|Galaxy A17|ghostlock-a17|—|CVE-2026-43499|候选|A17 专用 target list
+三星|A56 5G SM-A566E 6.6.102|Root My Galaxy payload|BuSung-dev/Root-My-Galaxy|CVE-2026-43499|已实测|essi-A566EXXSCCZG6
+三星|A36 5G SM-A366W 6.6.46|Root My Galaxy payload|BuSung-dev/Root-My-Galaxy|CVE-2026-43499|已实测|a36xq-A366WVLS3AYG1
+三星|A53 5G SM-A536E 5.10.237|Root My Galaxy payload|BuSung-dev/Root-My-Galaxy|CVE-2026-43499|已实测|a53x-A536EXXSNGZG3
+三星|S23 Ultra SM-S918B 5.15.189|Root My Galaxy payload|BuSung-dev/Root-My-Galaxy|CVE-2026-43499|已实测|Shizuku 模式全链通过，含 KernelSU late-load
+三星|A15 A16 5G|UniRoot / SM-A166W port|—|DirtyFrag + GhostLock|候选|UniRoot V5 DirtyFrag-first，应用内 ksud patcher
+三星|Galaxy Z Fold6 Z Flip6|RootMyS24|NanoTurtle1145/root-my-s24|CVE-2026-43499|已实测|SM-F9580 / SM-F741N 有真机记录
+三星|Galaxy A55|CVE-2026-98260 port|—|CVE-2026-98260|候选|A55 专用移植
+
+vivo|X200 X200 Pro X200 Ultra X200S|vivo/iQOO 临时Root工具箱|—|CVE-2026-43499|已实测|X200 pd2415 独立七阶段链路；内核 ≥6.6.140 自动拒绝
+vivo|X300 PD2509 6.12.58|LkyRT|whz52skw/lkyrt|99491 主链 + 98260 备链|已实测|99491 8–20 秒，成功率约 50%；失败多为 panic 自动重启不变砖
+vivo|X300 Ultra|GhostLock-X200|—|CVE-2026-43499|候选|蓝厂先在开发者选项开「停止限制子进程」
+vivo|X100 X90 X Fold X Flip S30 S20 Y300 Y500 Pad|RootMyVivo|—|CVE-2026-43499|候选|从 RootMyVivo-Payloads 拉最新目录，按完整内核串匹配
+vivo|iQOO 全系|RootMyVivo|—|CVE-2026-43499|已实测|真机验证 iQOO Neo 11(6.6.89/6.6.127)、Z10 Turbo Pro(6.6.89)
+iQOO|Z10 Turbo Z10 Turbo+ Z10 Turbo Pro|vivo/iQOO 临时Root工具箱|—|CVE-2026-43499|已实测|preload_z10t.so / preload_neo11.so 两种载荷
+iQOO|13 Neo11 Neo10 Pro+|vivo/iQOO 临时Root工具箱|—|CVE-2026-43499|已实测|preload_neo11.so
+iQOO|Z9 5G / vivo T3 5G|iQOO Z9 / vivo T3 port|—|CVE-2026-43499|候选|专用移植
+iQOO|iQOO 15 15 Ultra Neo9 Neo8 Neo7 11 12 Z9T Pad|DirtyFalg-vr|—|DirtyFrag 加固分支|候选|vr.ko tracepoint disarm，8 个 LKM 覆盖 5.10–6.18
+vivo|全系 98260|DFRoot / DFRoot 系|diabl0w/DFRoot|CVE-2026-98260|候选|按内核 GKI 级别选 LKM，不看营销 Android 版本
+vivo|全系|yuehong-privilege-assistant|—|多方法|候选|支持 vivo/iQOO 有线 OTG 模式
+
+小米|17 17 Pro 17 Pro Max 17 Ultra 6.12.23|CVE-2026-43499-popsicle|—|CVE-2026-43499|已实测|小米 17 系列专用
+小米|17 6.12.69|ghostlock-oneplus|JoinChang/ghostlock-oneplus|CVE-2026-43499|已实测|467★，覆盖 OnePlus/OPPO/小米
+小米|15 15 Pro 15S Pro 14 14 Pro 13 13 Ultra|Root My Device (Witaqua)|—|CVE-2026-43499|候选|另有 TimerRoot、Shark-en、DirtyFrag 多条线
+小米|15S Pro Pad 7S Pro Pad 7 Ultra 玄戒 O1|XRING-KSU|—|CVE-2026-99491|实验性|只认 -abogki553682993-4k 后缀，不符 exit 32/33
+小米|Pad 7S Pro 12.5 25053RP5CC|XRING-KSU|—|CVE-2026-99491|实验性|五个 root 方案共用一条利用链
+红米|K90 K90 至尊版 6.6.118|JANUS-K90|mingzun09/k90-cve-2026-99491|CVE-2026-99491|已实测|手机 APK(Shizuku) + Windows 一键工具双入口
+红米|K90 Pro Max HyperOS 4|k90-temp-root|—|98260 + 64560|候选|首条链 CapEff=0 的坑已写进中文手册
+红米|K80 K80 Pro K80 Ultra K70 K60 K50|TimerRoot / Shark-en|MVN123123123123123/TimerRoot|CVE-2026-98260|已实测|Shark-en 2.5.16 起多个 HyperOS 4 机型 3/3 冷启动
+红米|Note 15 Pro 6.1.138|TimerRoot|MVN123123123123123/TimerRoot|CVE-2026-98260|已实测|内置 lapis config，KSU 3.3.1
+红米|Note 15 4G 6.12.69 Turbo 5 Max|Shark-en|kpgc10kai/Shark-en|CVE-2026-98260|已实测|上游 3/3 冷启动报告
+POCO|X7 Pro F8 Pro X6 Pro F7 F6 Pro|Shark-en / TimerRoot|kpgc10kai/Shark-en|CVE-2026-98260|已实测|POCO X6 Pro 6.1.115/6.1.138 有 conf
+小米|MIX Fold4 MIX Flip Civi5 Pro 平板 6S Pro 7 8|Root My Device|—|CVE-2026-43499|候选|按完整内核串查上游支持表
+
+OPPO|Find X9 X8 系列 Find X7 Ultra Find N5|ghostlock-oneplus|JoinChang/ghostlock-oneplus|CVE-2026-43499|候选|与一加共用偏移表
+OPPO|Reno15 Reno14 Reno13 Reno11|Root My Device (Witaqua)|—|CVE-2026-43499|候选|另有 Shark、CVE-2025-21479-FX5P 等线
+OPPO|Pad 4 Pro 6.6.89|Root My Device|—|CVE-2026-43499|已实测|有真机验证记录
+一加|15 15T 13 13T 12 Ace 6 6T Ace 5 Ace 3|ghostlock-oneplus|JoinChang/ghostlock-oneplus|CVE-2026-43499|已实测|OnePlus 15(6.12.23)、13(6.6.89)、Ace 6T(6.12.38) 有验证
+一加|13 6.6.89|Anchor|—|CVE-2026-43499|候选|一加 13 专用
+一加|16 PYB110 6.18.21|OnePlus 16 PYB110 kit|—|CVE-2026-98260|已实测|KernelSU 或 FinaSU，ColorOS 17 / Android 17
+一加|Pad 3 OPD2415|Root My Device (tqmane)|—|CVE-2026-64560|实验性|另有 opd2415-6.6.118-cve-2026-64560-ksu 报告
+真我|GT8 GT7 GT6 Neo8 Neo7|Shark / ghostlock-rmx5085|—|CVE-2026-98260|候选|Realme GT 7T 有专用 ghostlock-rmx5085
+
+Google|Pixel 6 7 8 9 10 11 10a|TimerRoot|MVN123123123123123/TimerRoot|CVE-2026-98260|已实测|6.1.162(10月)/6.1.172(11月) 补丁；仅 7a/9a/6a/10 Pro 真机验证
+Google|Pixel 10 Android 17|LSPromise|—|CVE-2026-49881 + DirtyFrag|实验性|Pixel 6a / 6.1.xxx-android14 上失败
+Google|Pixel 6 到 11|Root My Pixel|—|CVE-2026-43499|候选|独立 loader，见 awesome-temporary-root
+
+荣耀|GT Pro PPG-AN00 6.6.139|GTPro-TempRoot|xiaoyuyu6420/GTPro-TempRoot|CVE-2026-99491|已实测|ADB CLI 与 Shizuku App 双入口，内核串逐字匹配
+荣耀|500 AAP-AN00 6.12.38|honor-aap-an00-root-skill|bh3gei/honor-aap-an00-root-skill|CVE-2026-43499|已实测|bootidfix 修复 root 后应用启动失败，44/45 第三方 App 正常
+荣耀|80 Pro Flat ANB-AN00|ANB Root|—|CVE-2026-43499|已实测|MagicOS 9.0.0.230
+荣耀|400 global DNY-NX9|ghostlock-honor|—|CVE-2026-43499|实验性|上游仓库已删，运行记录无法复核
+荣耀|Magic8 Magic7 Magic V5 WIN RT GT Pro X50|ExtractKit / Honor ports|subtle-profound/extractkit|CVE-2026-98260|候选|74 个内核 profile、79 单测
+荣耀|90 70 60 50 MagicPad3 Pro Pad9|GhostLock-Honor90-REA-AN00 等|—|CVE-2026-43499|候选|多个社区 port，需真机运行证据才列入已实测
+荣耀|Win2 BRM-AN00 6.18.21|HONOR Win2 BRM-AN00 port|—|CVE-2026-98260|候选|→ BakaSU
+
+其他|Nothing Phone (1)|root-my-nothing|ang3lo-azevedo/root-my-nothing|CVE-2026-43499|候选|一键，43499 + KernelSU
+其他|Nothing Phone (3a) A059|Root My Device (tqmane)|—|CVE-2026-43499|已实测|B4.1-260618-1048 真机验证
+其他|ASUS Zenfone 9 AI2202|zenfone9-ghostlock|—|CVE-2026-43499|已实测|5.10.205-android12-9
+其他|魅族 21 20 Pro Note 16 Pro|Meizu 21 GhostLock / meizu20pro-temp-root|—|CVE-2026-43499|候选|魅族 20 Pro 5.15.119
+其他|索尼 Xperia 1 VI 5 IV|xperia1vi-root|—|CVE-2026-43499|候选|ADB only，每次开机加载 KSU
+其他|联想 Y700 二到五代 TB320FC|tb320fc-temp-root|—|CVE-2026-98260|候选|拒绝任何其他 uname -r
+其他|联想 Tab Pro GT TB710FU 6.1.128|cve-2026-98260-tb710fu|—|CVE-2026-98260|候选|端上用 Shizuku 给 .ko 补 kallsyms/vermagic
+其他|红魔 11 Pro 10 Pro 电竞平板 3 Pro|Shark / Shark-en|kpgc10kai/Shark-en|CVE-2026-98260|已实测|REDMAGIC 12 Pro 6.18.21 有 6/6 冷启动记录
+其他|Amazon Fire Max 11 / Fire TV Stick 4K Max|GhostLock-5.10|R0rt1z2/GhostLock|CVE-2026-43499|已实测|Fire OS 8 / 5.10 内核
+其他|NVIDIA Shield TV Pro 2019 mdarcy|GhostLock NVIDIA Shield|cyberbalsa/GhostLock-NVIDIA-Shield-9.2.4|CVE-2026-43499|已实测|Shield Experience 9.2.4 / 4.9.141
+其他|Meta Quest 3 eureka|Root My Device (Witaqua)|—|CVE-2026-43499|已实测|5.10.240
+其他|Chromecast with Google TV sabrina|ghostlock-sabrina|k-o-n-t-o-r/ghostlock-sabrina|CVE-2026-43499|候选|专用 port
+其他|PICO Space Pro B3110 swan|PicoBox|dounx/pico-box|CVE-2026-99491|已实测|头显内 Android App，常驻 root daemon + Root 命令台
+其他|Fire TV Stick 2 tank|ghostlock-firetv-tank|Anezium/ghostlock-firetv-tank|CVE-2026-43499|候选|一次性、构建守卫，带崩溃黑匣子
+其他|Motorola Edge 60 Pro|—|—|CVE-2026-98260|不支持|竞态赢了但写落在 __ro_after_init 直接 panic
+其他|联发科 MTK 机型|—|—|—|不支持|官方表 0 行；文档说取不到物理地址，解决办法是「先把设备 root 了」
+其他|华为 / 鸿蒙|—|—|—|不支持|无 GKI、无公开 KSU ko、fastboot 裁剪
