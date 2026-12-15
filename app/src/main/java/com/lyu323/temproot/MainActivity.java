@@ -40,7 +40,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * 临时 Root 一键工具箱 v3.0.0
+ * 临时 Root 一键工具箱 v3.2.0
  *
  * 把收集到的开源提权项目官方原包全部内置在 assets/loaders/，
  * 自动读取本机内核串与机型，自动匹配该内核对应的 loader，
@@ -51,13 +51,15 @@ import java.util.regex.Pattern;
 public class MainActivity extends Activity {
 
     private static final String[] TABS = {
-            "自动检测", "适配结果", "内置工具", "项目索引", "环境检测", "风险规则", "关于"
+            "自动检测", "适配结果", "内置工具", "面具管理", "项目索引", "环境检测", "风险规则", "关于"
     };
     private static final String AUTHORITY = "com.lyu323.temproot.files";
     private static final String ACTION_INSTALL_DONE = "com.lyu323.temproot.INSTALL_DONE";
     private static final int FLAG_IMMUTABLE = 67108864; // Android 12+ 显式要求
     private String pendingPkg = "";
     private Loader pendingLoader = null;
+    private RootBridge bridge;
+    private final List<String> logs = new ArrayList<String>();
 
     private static final int C_BG = Color.parseColor("#F5F7FA");
     private static final int C_CARD = Color.WHITE;
@@ -97,6 +99,7 @@ public class MainActivity extends Activity {
             readDevice();
             loadLoaders();
             ranked = adapt();
+            bridge = new RootBridge(this, bridgeCb);
             try { registerReceiver(installReceiver, new IntentFilter(ACTION_INSTALL_DONE)); }
             catch (Throwable ignored) {}
             buildUi();
@@ -108,7 +111,24 @@ public class MainActivity extends Activity {
     @Override
     protected void onDestroy() {
         try { unregisterReceiver(installReceiver); } catch (Throwable ignored) {}
+        try { if (bridge != null) bridge.stopWatch(); } catch (Throwable ignored) {}
         super.onDestroy();
+    }
+
+    private final RootBridge.Callback bridgeCb = new RootBridge.Callback() {
+        public void onLog(String s) { addLog(s); }
+        public void onRootSuccess(String pkg, String name) {
+            addLog(pkg == null ? "已拿到 root，但没装面具/管理器" : "已自动跳转到 " + name);
+            toast(pkg == null ? "提权成功！到「面具管理」页安装管理器" : "提权成功！已自动打开 " + name);
+            try { if (current == 3) select(3); } catch (Throwable ignored) {}
+        }
+        public void onTimeout() { toast("提权未成功，请看「面具管理」页的日志"); }
+    };
+
+    private void addLog(String s) {
+        logs.add(s);
+        if (logs.size() > 200) logs.remove(0);
+        try { if (current == 3) select(3); } catch (Throwable ignored) {}
     }
 
     private final BroadcastReceiver installReceiver = new BroadcastReceiver() {
@@ -118,9 +138,12 @@ public class MainActivity extends Activity {
             String pkg = i.getStringExtra("target_pkg");
             if (pkg == null) pkg = pendingPkg;
             if (status == PackageInstaller.STATUS_SUCCESS) {
-                toast("安装成功，正在打开官方工具");
-                launchByPkg(pkg);
-                try { select(0); } catch (Throwable ignored) {}
+                toast("安装成功，正在自动触发提权");
+                if (bridge != null) {
+                    bridge.autoTrigger(pkg);
+                    bridge.startWatch();
+                } else launchByPkg(pkg);
+                try { select(3); } catch (Throwable ignored) {}
             } else if (status == PackageInstaller.STATUS_PENDING_USER_ACTION) {
                 Intent confirm = i.getParcelableExtra(Intent.EXTRA_INTENT);
                 if (confirm != null) {
@@ -164,7 +187,7 @@ public class MainActivity extends Activity {
         title.setTypeface(null, Typeface.BOLD);
         head.addView(title);
         TextView sub = new TextView(this);
-        sub.setText("自动检测 · 自动适配 · 内置 " + countBuiltIn() + " 个官方原包 · v3.0.0");
+        sub.setText("自动检测 · 自动适配 · 内置 " + countBuiltIn() + " 个官方原包 · v3.2.0");
         sub.setTextColor(Color.parseColor("#BBDEFB"));
         sub.setTextSize(12);
         head.addView(sub);
@@ -219,9 +242,10 @@ public class MainActivity extends Activity {
             if (idx == 0) pageDetect();
             else if (idx == 1) pageAdapt();
             else if (idx == 2) pageBuiltIn();
-            else if (idx == 3) pageIndex();
-            else if (idx == 4) pageEnv();
-            else if (idx == 5) pageRisk();
+            else if (idx == 3) pageManager();
+            else if (idx == 4) pageIndex();
+            else if (idx == 5) pageEnv();
+            else if (idx == 6) pageRisk();
             else pageAbout();
         } catch (Throwable t) {
             page.addView(label("页面加载失败：" + t.getClass().getSimpleName(), 14, C_BAD));
@@ -253,9 +277,10 @@ public class MainActivity extends Activity {
             card("自动适配结论", "推荐：「" + best.cn + "」\n" + best.reason
                     + "\n\n已内置官方原包，点下面按钮自动安装并在装好后直接打开。", 13, C_MAIN);
             page.addView(installButton("一键获取临时 Root 权限", best));
-            card("一键链路说明", "本工具箱负责：自动检测内核 → 自动选 loader → 安装 → 自动打开。\n"
-                    + "真正触发提权的是被打开的官方工具（内核利用载荷必须在对应官方包内运行），"
-                    + "进去后点它的「Run / 开始提权」即可，`su -c id` 返回 uid=0 就是成功。", 12, C_TEXT);
+            card("一键链路说明", "点按钮后自动跑完整条链：检测内核 → 选 loader → 校验并安装 → "
+                    + "直接调用官方提权入口 → 每 2 秒轮询 su -c id → 检测到 uid=0 自动跳转面具/管理器。\n"
+                    + "Shizuku 授权弹窗按系统要求仍需点一次「允许」；若官方工具把 Run 放在非导出组件，"
+                    + "会自动打开它供你点最后一下，之后仍会自动跳面具。", 12, C_TEXT);
         } else {
             card("自动适配结论", "没有找到明确命中本机内核串的内置 loader。\n"
                     + "可能是内核已修复漏洞、属于联发科/华为等不支持阵营，或该构建尚无公开 profile。\n"
@@ -355,6 +380,111 @@ public class MainActivity extends Activity {
         }
     }
 
+    // ---------- 3 面具管理 ----------
+    private void pageManager() {
+        boolean rooted = RootBridge.hasRoot();
+        card("当前 Root 状态", rooted
+                ? "✔ 已拿到 root（su -c id 返回 uid=0）\n临时 root 重启后失效，别硬重启。"
+                : "○ 尚未拿到 root\n点「自动检测」页的「一键获取临时 Root 权限」启动自动链路。",
+                13, rooted ? C_OK : C_TEXT);
+
+        card("面具 / 管理器检测", bridge == null ? "初始化中…"
+                : "已安装 " + bridge.managerCount() + " / " + RootBridge.MANAGERS.length
+                        + " 个。提权成功后会自动跳转到第一个已装的管理器。", 12, C_SUB);
+        if (bridge != null) {
+            for (final String[] m : RootBridge.MANAGERS) {
+                final boolean ok = bridge.installed(m[1]);
+                LinearLayout r = new LinearLayout(this);
+                r.setOrientation(LinearLayout.HORIZONTAL);
+                r.setBackgroundColor(C_CARD);
+                r.setPadding(dp(12), dp(8), dp(12), dp(8));
+                TextView t = new TextView(this);
+                t.setText((ok ? "✔ " : "○ ") + m[0] + (ok ? "  " + bridge.version(m[1]) : "  未安装"));
+                t.setTextColor(ok ? C_OK : C_SUB);
+                t.setTextSize(13);
+                t.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+                r.addView(t);
+                if (ok) {
+                    Button b = smallButton("打开", C_MAIN);
+                    b.setOnClickListener(new View.OnClickListener() {
+                        public void onClick(View v) { bridge.launchByPkg(m[1]); }
+                    });
+                    r.addView(b);
+                }
+                LinearLayout.LayoutParams lp = wide(); lp.bottomMargin = dp(1);
+                page.addView(r, lp);
+            }
+        }
+        // 内置管理器一键安装
+        final Loader nova = findLoader("SukiSU_Nova.apk");
+        if (nova != null && !installed(nova.pkg)) {
+            Button b = button("一键安装内置管理器（SukiSU Nova）", C_MAIN);
+            b.setOnClickListener(new View.OnClickListener() {
+                public void onClick(View v) { installOrLaunch(nova); }
+            });
+            page.addView(b);
+        }
+        if (bridge != null && bridge.firstManager() != null) {
+            final String[] first = bridge.firstManager();
+            Button b = button("自动跳转到面具 / 管理器（" + first[0] + "）", C_MAIN);
+            b.setOnClickListener(new View.OnClickListener() {
+                public void onClick(View v) { bridge.launchByPkg(first[1]); }
+            });
+            page.addView(b);
+        }
+        page.addView(openButton("下载 Magisk 官方管理器", "https://github.com/topjohnwu/Magisk/releases"));
+        page.addView(openButton("下载 KernelSU 官方管理器", "https://github.com/tiann/KernelSU/releases"));
+        page.addView(openButton("下载 APatch 官方管理器", "https://github.com/bmax121/APatch/releases"));
+
+        card("自动提权监听", bridge == null ? "初始化中…"
+                : (bridge.isWatching() ? "● 正在每 2 秒检测 su -c id，成功后自动跳转面具" : "○ 未运行"),
+                12, bridge != null && bridge.isWatching() ? C_OK : C_SUB);
+        if (bridge != null) {
+            if (!bridge.isWatching()) {
+                Button b = button("开始监听（提权中若未自动启动）", C_MAIN);
+                b.setOnClickListener(new View.OnClickListener() {
+                    public void onClick(View v) { bridge.startWatch(); select(3); }
+                });
+                page.addView(b);
+            } else {
+                Button b = button("停止监听", C_SUB);
+                b.setOnClickListener(new View.OnClickListener() {
+                    public void onClick(View v) { bridge.stopWatch(); select(3); }
+                });
+                page.addView(b);
+            }
+        }
+        Button again = button("刷新状态", C_SUB);
+        again.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) { select(3); }
+        });
+        page.addView(again);
+
+        List<String> mods = RootBridge.modules();
+        card("已装模块（只读） · " + mods.size(), mods.isEmpty()
+                ? "读不到 /data/adb/modules：未 root、管理器未加载模块，或临时 root 未软重启激活模块。\n"
+                  + "拿到 root 后用工具里的「软重启激活模块」，再回来刷新。"
+                : join(mods.toArray(new String[mods.size()]), "\n"), 12, C_SUB);
+
+        card("运行日志", logs.isEmpty() ? "暂无日志。点「一键获取临时 Root 权限」后这里会逐步记录。"
+                : join(logs.toArray(new String[logs.size()]), "\n"), 11, C_TEXT);
+        Button clear = button("清空日志", C_SUB);
+        clear.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) { logs.clear(); select(3); }
+        });
+        page.addView(clear);
+        Button cp = button("复制日志", C_SUB);
+        cp.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) { copy(join(logs.toArray(new String[logs.size()]), "\n")); }
+        });
+        page.addView(cp);
+    }
+
+    private Loader findLoader(String file) {
+        for (Loader l : loaders) if (l.file.equals(file)) return l;
+        return null;
+    }
+
     // ---------- 4 环境检测 ----------
     private void pageEnv() {
         card("一键提权前置", "loader + 自带 libksud.so / libapd.so 的管理器 + Shizuku 或无线调试通道。", 13, C_TEXT);
@@ -377,6 +507,11 @@ public class MainActivity extends Activity {
             public void onClick(View v) { select(4); }
         });
         page.addView(again);
+        if (bridge != null) {
+            card("面具 / 管理器检查", "已安装 " + bridge.managerCount() + " / " + RootBridge.MANAGERS.length
+                    + " 个：" + (bridge.firstManager() == null ? "无，提权成功后无法自动跳转，去「面具管理」页装一个"
+                    : "首个为 " + bridge.firstManager()[0] + "，提权成功后自动打开它"), 12, C_TEXT);
+        }
         card("关键提醒", "管理器必须自带 libksud.so（或 APatch 的 libapd.so），否则只能拿到 uid 0，装不了任何模块。\n"
                 + "RootMyS24 这类还要求「官方签名管理器」，重签包会显示未安装；驱动与管理器版本必须配对。", 12, C_TEXT);
         page.addView(openButton("下载 Shizuku", "https://github.com/RikkaApps/Shizuku/releases"));
@@ -413,7 +548,7 @@ public class MainActivity extends Activity {
         card("固定签名", "证书 SHA-256 92b1bc98…4422a6（signing/temproot.jks），以后覆盖升级签名不变。", 12, C_SUB);
         card("数据与版本", "索引整理自 awesome-temporary-root 品牌页、各项目 README 与 2026-12-15 公开资料。\n"
                 + "状态只是证据等级，不是保证；跑之前请用完整内核串回上游表复核。\n"
-                + "v3.0.0 · com.lyu323.temproot · 除安装未知应用外无其他权限、不联网、不采集数据。", 12, C_SUB);
+                + "v3.2.0 · com.lyu323.temproot · 除安装未知应用外无其他权限、不联网、不采集数据。", 12, C_SUB);
     }
 
     // ---------- 自动适配核心 ----------
@@ -615,8 +750,10 @@ public class MainActivity extends Activity {
 
     private void installOrLaunch(final Loader l) {
         if (!l.pkg.equals("—") && installed(l.pkg)) {
-            toast("已安装，正在打开 " + l.cn);
-            launchByPkg(l.pkg);
+            toast("已安装，正在自动触发提权");
+            if (bridge != null) { bridge.autoTrigger(l.pkg); bridge.startWatch(); }
+            else launchByPkg(l.pkg);
+            try { select(3); } catch (Throwable ignored) {}
             return;
         }
         if (!assetValid(l)) {
