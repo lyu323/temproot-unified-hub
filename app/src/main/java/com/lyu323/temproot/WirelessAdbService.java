@@ -46,7 +46,7 @@ public class WirelessAdbService extends Service {
         String a = i == null ? ACTION_START : i.getAction();
         if (ACTION_STOP.equals(a)) { stopForeground(true); stopSelf(); return START_NOT_STICKY; }
         WirelessAdb w = WirelessAdb.get(this);
-        w.startDiscovery();
+        if (ACTION_START.equals(a)) w.forceDiscovery(); else w.startDiscovery();
         Notification n;
         if (ACTION_REPLY.equals(a)) {
             CharSequence code = RemoteInput.getResultsFromIntent(i) == null ? ""
@@ -56,7 +56,8 @@ public class WirelessAdbService extends Service {
             new Thread(new Runnable() {
                 public void run() {
                     boolean ok = w.pair(c);
-                    try { nm.notify(NID, result(ok, w.lastResult)); } catch (Throwable ignored) {}
+                    w.firePaired(ok);
+                    try { nm.notify(NID, result(ok, ok ? "ADB 通道已就绪，自动继续提权" : w.lastResult)); } catch (Throwable ignored) {}
                     stopForeground(true);
                     stopSelf();
                 }
@@ -95,8 +96,18 @@ public class WirelessAdbService extends Service {
         RemoteInput ri = new RemoteInput.Builder(KEY_CODE).setLabel("输入 6 位 WLAN 配对码").build();
         Notification.Action act = new Notification.Action.Builder(null, "输入配对码", replyIntent())
                 .addRemoteInput(ri).build();
-        return base("无线调试激活", "配对端口 " + w.pairingPort + " · 点下方输入配对码")
-                .addAction(act).build();
+        String txt = w.pairingPort > 0
+                ? "配对端口 " + w.pairingPort + " · 点下方输入配对码"
+                : "请先打开无线调试「使用配对码配对设备」，保持弹窗不关";
+        Notification.Builder nb = base("无线调试激活", txt).addAction(act);
+        // 重新搜索：mDNS 服务发现重启，拿到最新配对端口
+        try {
+            PendingIntent rp = PendingIntent.getService(this, 3,
+                    new Intent(this, WirelessAdbService.class).setAction(ACTION_START),
+                    (Build.VERSION.SDK_INT >= 31 ? FLAG_MUTABLE : 0) | PendingIntent.FLAG_UPDATE_CURRENT);
+            nb.addAction(new Notification.Action.Builder(null, "重新搜索", rp).build());
+        } catch (Throwable ignored) {}
+        return nb.build();
     }
 
     private Notification working() {

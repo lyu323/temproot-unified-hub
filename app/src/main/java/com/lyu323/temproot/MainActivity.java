@@ -62,14 +62,19 @@ public class MainActivity extends Activity {
     private EngineRunner engine;
     private final List<String> logs = new ArrayList<String>();
 
-    private static final int C_BG = Color.parseColor("#F5F7FA");
+    private static final int C_BG = Color.parseColor("#F4F6FB");
     private static final int C_CARD = Color.WHITE;
-    private static final int C_MAIN = Color.parseColor("#1565C0");
-    private static final int C_TEXT = Color.parseColor("#212121");
-    private static final int C_SUB = Color.parseColor("#616161");
-    private static final int C_OK = Color.parseColor("#2E7D32");
-    private static final int C_WARN = Color.parseColor("#EF6C00");
-    private static final int C_BAD = Color.parseColor("#C62828");
+    private static final int C_MAIN = Color.parseColor("#2962FF");
+    private static final int C_DARK = Color.parseColor("#122A63");
+    private static final int C_TEXT = Color.parseColor("#1B2437");
+    private static final int C_SUB = Color.parseColor("#6B7688");
+    private static final int C_OK = Color.parseColor("#16A34A");
+    private static final int C_WARN = Color.parseColor("#EA8A00");
+    private static final int C_BAD = Color.parseColor("#DC2626");
+    private static final int C_LINE = Color.parseColor("#E4E9F2");
+    private PermBridge perm;
+    private boolean pendingAutoRoot = false;
+    private TextView logView = null;
 
     private LinearLayout page;
     private int current = 0;
@@ -104,6 +109,20 @@ public class MainActivity extends Activity {
             engine = new EngineRunner(this, new EngineRunner.Log() {
                 public void onLog(String s) { addLog(s); }
             });
+            perm = new PermBridge(this, new PermBridge.Log() {
+                public void onLog(String s) { addLog(s); }
+            });
+            WirelessAdb.get(this).setPairCallback(new WirelessAdb.PairCallback() {
+                public void onPaired(boolean ok) {
+                    if (!ok) { toast("配对失败，看通知与日志"); return; }
+                    toast("无线调试已激活");
+                    if (pendingAutoRoot) {
+                        pendingAutoRoot = false;
+                        if (engine != null) { engine.run(uname, Build.MODEL); select(2); }
+                    }
+                }
+            });
+            perm.requestNotifications();
             try { registerReceiver(installReceiver, new IntentFilter(ACTION_INSTALL_DONE)); }
             catch (Throwable ignored) {}
             buildUi();
@@ -131,8 +150,14 @@ public class MainActivity extends Activity {
 
     private void addLog(String s) {
         logs.add(s);
-        if (logs.size() > 200) logs.remove(0);
-        try { if (current == 3) select(3); } catch (Throwable ignored) {}
+        if (logs.size() > 300) logs.remove(0);
+        renderLog();
+    }
+    private void renderLog() {
+        try {
+            if (current == 2 && logView != null)
+                logView.setText(logs.isEmpty() ? "等待执行…" : join(logs.toArray(new String[logs.size()]), "\n"));
+        } catch (Throwable ignored) {}
     }
 
     private final BroadcastReceiver installReceiver = new BroadcastReceiver() {
@@ -177,20 +202,24 @@ public class MainActivity extends Activity {
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(C_BG);
 
+        android.graphics.drawable.GradientDrawable hg = new android.graphics.drawable.GradientDrawable(
+                android.graphics.drawable.GradientDrawable.Orientation.TL_BR,
+                new int[]{C_DARK, C_MAIN});
         LinearLayout head = new LinearLayout(this);
         head.setOrientation(LinearLayout.VERTICAL);
-        head.setBackgroundColor(C_MAIN);
-        head.setPadding(dp(16), dp(14), dp(16), dp(10));
+        head.setBackgroundDrawable(hg);
+        head.setPadding(dp(20), dp(20), dp(20), dp(18));
         TextView title = new TextView(this);
-        title.setText("临时Root 一键提权引擎");
+        title.setText("临时 Root 工作台");
         title.setTextColor(Color.WHITE);
-        title.setTextSize(20);
+        title.setTextSize(21);
         title.setTypeface(null, Typeface.BOLD);
         head.addView(title);
         TextView sub = new TextView(this);
-        sub.setText("自动检测 · 自动适配 · 内置无线调试 · 一键提权 · 不依赖其他 App · v7.0.0");
-        sub.setTextColor(Color.parseColor("#BBDEFB"));
+        sub.setText("内置无线调试 · 一键提权 · v8.0.0");
+        sub.setTextColor(Color.parseColor("#C9D8FF"));
         sub.setTextSize(12);
+        sub.setPadding(0, dp(3), 0, 0);
         head.addView(sub);
         root.addView(head);
 
@@ -199,26 +228,26 @@ public class MainActivity extends Activity {
         tabRow.setBackgroundColor(C_CARD);
         for (int i = 0; i < TABS.length; i++) {
             final int idx = i;
-            Button b = new Button(this);
-            b.setText(TABS[i]);
-            b.setTextSize(13);
-            b.setAllCaps(false);
-            b.setBackgroundColor(Color.TRANSPARENT);
-            b.setTextColor(i == 0 ? C_MAIN : C_SUB);
-            b.setPadding(dp(12), dp(6), dp(12), dp(6));
-            b.setOnClickListener(new View.OnClickListener() {
-                public void onClick(View v) { select(idx); }
-            });
-            tabRow.addView(b);
+            LinearLayout col = new LinearLayout(this);
+            col.setOrientation(LinearLayout.VERTICAL);
+            col.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+            TextView tv = new TextView(this);
+            tv.setText(TABS[i]); tv.setGravity(android.view.Gravity.CENTER);
+            tv.setTextSize(14); tv.setPadding(dp(4), dp(12), dp(4), dp(9));
+            tv.setTextColor(i == 0 ? C_MAIN : C_SUB);
+            tv.setTypeface(null, i == 0 ? Typeface.BOLD : Typeface.NORMAL);
+            col.addView(tv);
+            View bar = new View(this);
+            bar.setBackgroundColor(i == 0 ? C_MAIN : Color.TRANSPARENT);
+            col.addView(bar, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(3)));
+            col.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { select(idx); } });
+            tabRow.addView(col);
         }
-        HorizontalScrollView hs = new HorizontalScrollView(this);
-        hs.setBackgroundColor(C_CARD);
-        hs.addView(tabRow);
-        root.addView(hs);
+        root.addView(tabRow);
 
         page = new LinearLayout(this);
         page.setOrientation(LinearLayout.VERTICAL);
-        page.setPadding(dp(12), dp(10), dp(12), dp(24));
+        page.setPadding(dp(14), dp(12), dp(14), dp(28));
         ScrollView sv = new ScrollView(this);
         sv.setFillViewport(true);
         sv.addView(page);
@@ -230,12 +259,15 @@ public class MainActivity extends Activity {
 
     private void select(int idx) {
         current = idx;
+        logView = null;
         try {
-            LinearLayout tabRow = tabs();
+            LinearLayout tabRow = (LinearLayout) ((LinearLayout) page.getParent().getParent()).getChildAt(1);
             for (int i = 0; i < tabRow.getChildCount(); i++) {
-                Button b = (Button) tabRow.getChildAt(i);
-                b.setTextColor(i == idx ? C_MAIN : C_SUB);
-                b.setTypeface(null, i == idx ? Typeface.BOLD : Typeface.NORMAL);
+                LinearLayout col = (LinearLayout) tabRow.getChildAt(i);
+                TextView tv = (TextView) col.getChildAt(0);
+                tv.setTextColor(i == idx ? C_MAIN : C_SUB);
+                tv.setTypeface(null, i == idx ? Typeface.BOLD : Typeface.NORMAL);
+                col.getChildAt(1).setBackgroundColor(i == idx ? C_MAIN : Color.TRANSPARENT);
             }
         } catch (Throwable ignored) {}
         page.removeAllViews();
@@ -248,67 +280,78 @@ public class MainActivity extends Activity {
         }
     }
 
-    // ---------- 0 激活与授权（月虹式四步） ----------
+    // ---------- 0 激活与授权 ----------
     private void pageActivate() {
         final WirelessAdb w = WirelessAdb.get(this);
-        card("内置无线调试激活", "不用电脑、不用 Shizuku。点下面按钮 → 通知栏输入 6 位配对码 → "
-                + "本应用直接以 ADB shell 权限运行提权引擎。", 13, C_TEXT);
-        String[] st = w.status();
-        card("激活流程", join(st, "\n"), 12, C_TEXT);
-        Button go = button("一键激活无线调试（通知栏输入配对码）", C_MAIN);
+        card("权限自检", join(perm.status(), "\n"), 12, C_TEXT);
+        Button pa = button("自动获取必要权限", C_LINE);
+        pa.setTextColor(C_MAIN);
+        pa.setOnClickListener(new View.OnClickListener() { public void onClick(View v) {
+            perm.auto(); toast("已自动申请，稍后点刷新"); } });
+        page.addView(pa);
+
+        Button go = button("① 一键激活无线调试", C_MAIN);
         go.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) {
+                perm.auto();
                 try {
                     Intent svc = WirelessAdbService.start(MainActivity.this);
                     if (Build.VERSION.SDK_INT >= 26) {
-                        try {
-                            android.content.Context.class.getMethod("startForegroundService", Intent.class)
-                                    .invoke(MainActivity.this, svc);
-                        } catch (Throwable t) { startService(svc); }
+                        try { android.content.Context.class.getMethod("startForegroundService", Intent.class)
+                                .invoke(MainActivity.this, svc); }
+                        catch (Throwable t) { startService(svc); }
                     } else startService(svc);
-                    toast("已发起，下拉通知栏输入配对码");
+                    toast("下拉通知栏，点输入配对码");
                 } catch (Throwable t) { toast("启动失败：" + t.getMessage()); }
             }
         });
         page.addView(go);
-        Button dev = button("打开开发者选项 / 无线调试页", C_SUB);
+        steps(w.status());
+        Button dev = button("打开开发者选项 / 无线调试页", C_LINE);
+        dev.setTextColor(C_TEXT);
         dev.setOnClickListener(new View.OnClickListener() {
-            public void onClick(View v) {
-                if (engine != null) engine.adb().openWirelessDebug();
-            }
-        });
+            public void onClick(View v) { perm.openWireless(); } });
         page.addView(dev);
-        Button refresh = button("刷新状态", C_SUB);
-        refresh.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { select(0); } });
-        page.addView(refresh);
-        card("配对码在哪", "开发者选项 → 无线调试 → 使用配对码配对设备，弹窗里显示 6 位 WLAN 配对码"
-                + "与 IP 地址和端口。下拉通知栏，点本应用通知的「输入配对码」填入即可。", 12, C_SUB);
+        Button rf = button("刷新状态", C_LINE);
+        rf.setTextColor(C_SUB);
+        rf.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { select(0); } });
+        page.addView(rf);
+        card("配对码在哪", "开发者选项 → 无线调试 → 使用配对码配对设备；保持弹窗不关，下拉通知栏输入 6 位码。", 12, C_SUB);
     }
 
     // ---------- 1 提权 ----------
     private void pageRoot() {
+        final WirelessAdb w = WirelessAdb.get(this);
         boolean rooted = RootBridge.hasRoot();
-        card("本机状态", (rooted ? "✔ 已获取 root（su -c id 返回 uid=0）" : "○ 尚未获取 root") + "\n"
-                + "机型 " + Build.MODEL + "  ·  内核 " + uname + "\n"
-                + "KMI " + AdbBridge.kmiOf(uname, Build.VERSION.RELEASE), 13, rooted ? C_OK : C_TEXT);
-        WirelessAdb w = WirelessAdb.get(this);
-        card("执行通道", w.connected ? "✔ 内置无线调试 ADB shell（无需 Shizuku）"
-                : (engine != null && engine.shizuku().serviceOnline && engine.shizuku().granted
-                    ? "✔ Shizuku shell" : "○ 未激活 → 先去「激活与授权」页点一键激活"), 12, C_TEXT);
-        Button go = button("一键获取临时 Root 权限", C_MAIN);
+        card("本机状态", (rooted ? "● 已获取 root" : "○ 尚未获取 root") + "\n"
+                + Build.MODEL + "  ·  " + uname + "\n"
+                + "KMI " + AdbBridge.kmiOf(uname, Build.VERSION.RELEASE) + "  ·  "
+                + (w.connected ? "ADB shell 已就绪" : "通道未激活"), 13, rooted ? C_OK : C_TEXT);
+        Button go = button("② 一键获取临时 Root 权限", C_MAIN);
         go.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) {
+                perm.auto();
                 if (engine == null) return;
-                logs.clear();
-                engine.run(uname, Build.MODEL);
-                toast("已开始，去「日志」页看每一步");
-                select(2);
+                if (RootBridge.hasRoot() || w.connected) {
+                    pendingAutoRoot = false; engine.run(uname, Build.MODEL); select(2);
+                } else {
+                    pendingAutoRoot = true;
+                    try {
+                        Intent svc = WirelessAdbService.start(MainActivity.this);
+                        if (Build.VERSION.SDK_INT >= 26) {
+                            try { android.content.Context.class.getMethod("startForegroundService", Intent.class)
+                                    .invoke(MainActivity.this, svc); }
+                            catch (Throwable t) { startService(svc); }
+                        } else startService(svc);
+                    } catch (Throwable ignored) {}
+                    toast("下拉通知栏输配对码，成功后自动继续提权");
+                }
             }
         });
         page.addView(go);
-        card("内置引擎", "24 个开源项目 · 540 个内核 profile · 21 个 KMI 内核模块 · "
-                + "120 个机型专用载荷。按内核串、KMI、机型自动选，不需要其他 App。", 12, C_SUB);
-        Button mgr = button("打开面具 / 管理器", C_SUB);
+        card("内置引擎", "26 个开源项目 · 541 个内核 profile · 31 个 KMI 模块 · Neo8 专属链（IpSec 页缓存）。", 12, C_SUB);
+        Button mgr = button("打开面具 / 管理器", C_LINE);
+        mgr.setTextColor(C_TEXT);
         mgr.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) {
                 String[] ps = {"com.topjohnwu.magisk","me.weishu.kernelsu","io.github.kernelsu.next",
@@ -408,41 +451,42 @@ public class MainActivity extends Activity {
         page.addView(go);
     }
 
-    // ---------- 1 执行日志 ----------
+    // ---------- 2 日志 ----------
     private void pageExecLog() {
-        card("一键执行日志", "点「自动检测」页的一键按钮开始；这里逐步记录每个真实动作，不弹安装界面。", 12, C_SUB);
-        Button rp = button("一键申请 Shizuku 授权", C_MAIN);
-        rp.setOnClickListener(new View.OnClickListener() {
-            public void onClick(View v) {
-                if (engine != null) engine.requestPermission(null);
-                toast("已发起授权");
-            }
-        });
-        page.addView(rp);
-        Button b = button("立即执行提权（不安装应用）", C_MAIN);
-        b.setOnClickListener(new View.OnClickListener() {
-            public void onClick(View v) {
-                if (engine == null) return;
-                logs.clear();
-                engine.run(uname, Build.MODEL);
-                toast("已开始执行");
-            }
-        });
-        page.addView(b);
-        card("实时日志", logs.isEmpty() ? "暂无日志。" : join(logs.toArray(new String[logs.size()]), "\n"), 11, C_TEXT);
-        Button clear = button("清空日志", C_SUB);
-        clear.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { logs.clear(); select(1); } });
-        page.addView(clear);
-        Button cp = button("复制日志", C_SUB);
-        cp.setOnClickListener(new View.OnClickListener() {
-            public void onClick(View v) { copy(join(logs.toArray(new String[logs.size()]), "\n")); }
-        });
-        page.addView(cp);
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        android.graphics.drawable.GradientDrawable d = round(Color.parseColor("#0F172A"), dp(12));
+        box.setBackgroundDrawable(d);
+        box.setPadding(dp(12), dp(12), dp(12), dp(12));
+        logView = new TextView(this);
+        logView.setText(logs.isEmpty() ? "等待执行…" : join(logs.toArray(new String[logs.size()]), "\n"));
+        logView.setTextColor(Color.parseColor("#A7F3D0"));
+        logView.setTextSize(11);
+        logView.setTypeface(Typeface.MONOSPACE);
+        logView.setLineSpacing(dp(2), 1f);
+        box.addView(logView);
+        LinearLayout.LayoutParams lp = wide(); lp.bottomMargin = dp(10);
+        page.addView(box, lp);
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        Button clear = smallButton("清空", C_MAIN);
+        clear.setOnClickListener(new View.OnClickListener() { public void onClick(View v) {
+            logs.clear(); renderLog(); } });
+        row.addView(clear, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        Button cp = smallButton("复制", C_MAIN);
+        cp.setOnClickListener(new View.OnClickListener() { public void onClick(View v) {
+            copy(join(logs.toArray(new String[logs.size()]), "\n")); } });
+        row.addView(cp, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        Button again = smallButton("重新执行", C_MAIN);
+        again.setOnClickListener(new View.OnClickListener() { public void onClick(View v) {
+            if (engine != null) { engine.run(uname, Build.MODEL); toast("已开始执行"); } } });
+        row.addView(again, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        page.addView(row);
         if (engine != null && engine.isRunning()) {
-            Button stop = button("停止轮询", C_SUB);
+            Button stop = button("停止轮询", C_LINE);
+            stop.setTextColor(C_SUB);
             stop.setOnClickListener(new View.OnClickListener() {
-                public void onClick(View v) { engine.stopWatch(); select(1); }
-            });
+                public void onClick(View v) { engine.stopWatch(); select(2); } });
             page.addView(stop);
         }
     }
@@ -1216,19 +1260,62 @@ public class MainActivity extends Activity {
     }
 
     // ---------- UI 小工具 ----------
+    private static android.graphics.drawable.GradientDrawable round(int color, int r) {
+        android.graphics.drawable.GradientDrawable g = new android.graphics.drawable.GradientDrawable();
+        g.setColor(color); g.setCornerRadius(r); return g;
+    }
     private void card(String title, String body) { card(title, body, 13, C_TEXT); }
-
     private void card(String title, String body, int size, int color) {
         LinearLayout c = new LinearLayout(this);
         c.setOrientation(LinearLayout.VERTICAL);
-        c.setBackgroundColor(C_CARD);
-        c.setPadding(dp(12), dp(10), dp(12), dp(10));
-        LinearLayout.LayoutParams lp = wide(); lp.bottomMargin = dp(8); c.setLayoutParams(lp);
-        TextView t = new TextView(this);
-        t.setText(title); t.setTextColor(C_MAIN); t.setTextSize(15); t.setTypeface(null, Typeface.BOLD);
-        c.addView(t);
-        if (body != null && body.length() > 0) c.addView(label(body, size, color));
+        android.graphics.drawable.GradientDrawable g = round(C_CARD, dp(14));
+        g.setStroke(dp(1), C_LINE);
+        c.setBackgroundDrawable(g);
+        c.setPadding(dp(14), dp(12), dp(14), dp(12));
+        LinearLayout.LayoutParams lp = wide(); lp.bottomMargin = dp(10); c.setLayoutParams(lp);
+        if (title != null && title.length() > 0) {
+            TextView t = new TextView(this);
+            t.setText(title); t.setTextColor(C_DARK); t.setTextSize(14);
+            t.setTypeface(null, Typeface.BOLD);
+            c.addView(t);
+        }
+        if (body != null && body.length() > 0) {
+            TextView v = label(body, size, color);
+            v.setPadding(0, dp(5), 0, 0);
+            v.setLineSpacing(dp(3), 1f);
+            c.addView(v);
+        }
         page.addView(c);
+    }
+
+    /** 四步状态条：每步一个圆点 + 短标题 */
+    private void steps(String[] st) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        for (int i = 0; i < 4; i++) {
+            LinearLayout c = new LinearLayout(this);
+            c.setOrientation(LinearLayout.VERTICAL);
+            c.setGravity(android.view.Gravity.CENTER_HORIZONTAL);
+            android.graphics.drawable.GradientDrawable g = round(C_CARD, dp(12));
+            g.setStroke(dp(1), C_LINE);
+            c.setBackgroundDrawable(g);
+            c.setPadding(dp(6), dp(10), dp(6), dp(10));
+            boolean ok = st[i].contains("✔");
+            android.graphics.drawable.GradientDrawable dot = round(ok ? C_OK : C_WARN, dp(20));
+            dot.setShape(android.graphics.drawable.GradientDrawable.OVAL);
+            View v = new View(this); v.setBackgroundDrawable(dot);
+            c.addView(v, new LinearLayout.LayoutParams(dp(9), dp(9)));
+            TextView t = new TextView(this);
+            t.setText(new String[]{"端口","配对","连接","验证"}[i]);
+            t.setGravity(android.view.Gravity.CENTER);
+            t.setTextSize(11); t.setTextColor(ok ? C_OK : C_SUB);
+            c.addView(t);
+            row.addView(c, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+            if (i < 3) { View sp = new View(this); row.addView(sp, new LinearLayout.LayoutParams(dp(6), 1)); }
+        }
+        LinearLayout.LayoutParams lp = wide(); lp.bottomMargin = dp(10);
+        page.addView(row, lp);
+        card("状态详情", join(st, "\n"), 12, C_TEXT);
     }
 
     private void kv(String k, String v) {
@@ -1256,9 +1343,16 @@ public class MainActivity extends Activity {
 
     private Button button(String s, int color) {
         Button b = new Button(this);
-        b.setText(s); b.setAllCaps(false); b.setTextColor(Color.WHITE); b.setTextSize(14);
-        b.setBackgroundColor(color);
-        LinearLayout.LayoutParams lp = wide(); lp.bottomMargin = dp(8); b.setLayoutParams(lp);
+        b.setText(s); b.setAllCaps(false); b.setTextSize(14);
+        b.setTypeface(null, Typeface.BOLD);
+        boolean primary = color == C_MAIN;
+        b.setTextColor(primary ? Color.WHITE : C_TEXT);
+        android.graphics.drawable.GradientDrawable g = round(color, dp(12));
+        if (!primary) g.setStroke(dp(1), C_LINE);
+        b.setBackgroundDrawable(g);
+        b.setPadding(dp(10), dp(8), dp(10), dp(8));
+        b.setMinHeight(dp(46));
+        LinearLayout.LayoutParams lp = wide(); lp.bottomMargin = dp(9); b.setLayoutParams(lp);
         return b;
     }
 

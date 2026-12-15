@@ -109,13 +109,13 @@ public class EngineRunner {
         if (sh.serviceOnline && !sh.granted) {
             say("检测到服务在线但未授权本应用 → 自动发起官方授权弹窗");
             sh.requestPermission(null);
-            // 等最多 30 秒让弹窗被确认
-            for (int i = 0; i < 15; i++) {
+            // 只等 6 秒，不再阻塞整条链
+            for (int i = 0; i < 3; i++) {
                 try { Thread.sleep(2000); } catch (Exception ignored) {}
                 sh.probe();
                 if (sh.granted) break;
             }
-            if (!sh.granted) say("授权暂未确认，后续命令可能失败；可在「执行日志」页再点一键申请授权");
+            if (!sh.granted) say("Shizuku 授权暂未确认，改用内置无线调试通道（不阻塞）");
         }
 
         // 2. 执行通道（优先度：已有 root → 内置无线调试 ADB shell → Shizuku）
@@ -175,6 +175,32 @@ public class EngineRunner {
             say("✘ 无 shell 通道，无法执行载荷。");
             say("点「一键激活无线调试」→ 通知栏输入 6 位配对码即可，不需要 Shizuku、不需要电脑。");
             return;
+        }
+
+        // 3.5 机型专属：按上游调用约定建立 IpSecTransform 再执行页缓存链载荷
+        //     （SRC_Neo8-PD2301 来自 nemoiwkryang/pd2301-dirtyfrag-root，PD2301/V2301A 实测）
+        String kver = uname.toLowerCase();
+        if ((android.os.Build.MODEL.toLowerCase().contains("v2301")
+                || android.os.Build.MODEL.toLowerCase().contains("pd2301")
+                || kver.contains("g8c3d0d7851ff"))
+                && engines.contains("SRC_Neo8-PD2301")) {
+            say("--- 命中 iQOO Neo8 / PD2301 专属链 ---");
+            List<String> neo = release("SRC_Neo8-PD2301", shell);
+            String bin = "";
+            for (String f : neo) if (f.contains("libdfroot") && f.endsWith(".so")) { bin = f; break; }
+            if (bin.isEmpty()) say("专属 libdfroot.so 未找到");
+            else {
+                say("已释放 " + neo.size() + " 个专属资产，主载荷 " + bin);
+                boolean ok = new IpsecExploit(ctx, new IpsecExploit.Log() {
+                    public void onLog(String x) { say("[IpSec] " + x); }
+                }).run(shell, bin);
+                if (ok) {
+                    say("✔ 专属链执行后检测到 uid=0，跳转面具/管理器");
+                    jumpManager();
+                    return;
+                }
+                say("专属链未拿到 root，继续通用候选");
+            }
         }
 
         // 4. 依次尝试候选（真实可执行 ELF 由构建期索引给出）

@@ -1,4 +1,61 @@
-> **v7.0.0（当前）**：重做成像月虹提权助手那样的一体化工作台。
+> **v8.0.0（当前）**：修复配对 ECONNREFUSED、日志不刷新、盲跑 ELF 无参数；
+> 自动获取必要权限；接入 PD2301/V2301A 专属 IpSec 页缓存链；UI 全部重做。
+
+## v8.0.0 修复与新增
+
+**① 配对失败 `failed to connect to /127.0.0.1 (port 39737) … ECONNREFUSED`**
+根因：mDNS 缓存下来的 pairingPort 是「与设备配对」弹窗打开期间的临时监听端口，
+弹窗一关 adbd 立刻停止监听，再拿旧端口去连必然 Connection refused。
+修复：配对前 `forceDiscovery()` 强制刷新；新增 `listeningPorts()` 读
+`/proc/net/tcp` + `tcp6` 的 `0A/LISTEN` 条目拿当前真实端口；候选 =
+最新 mDNS 端口 + 所有高位 LISTEN 端口；每个候选先 127.0.0.1 再 wlan IP
+（`hostCandidates()`），2.5s 快速失败即换下一个；握手成功但 SPAKE2 失败
+明确判「配对码错误」，不再误报端口问题。通知增加「重新搜索」action 与
+「保持弹窗不关」引导。
+
+**② 日志一直「暂无日志」**
+`addLog()` 里写死 `if (current == 3) select(3)`，而 v7 UI 已改成三页、
+日志页是 index 2 → 永远不刷新。改为 `renderLog()` 直接更新日志 TextView，
+不重建整页。
+
+**③ 「还是没效果」的深层原因：盲跑 ELF 没有参数**
+查 `nemoiwkryang/pd2301-dirtyfrag-root` 的 `DirtyFragRunner.kt` 才知道
+`libdfroot.so` 需要 `--encap-port / --sender-port / --spi / --aes-key` 四个参数，
+且 `IpSecTransform` 必须由 App 侧 `IpSecManager` 在发包期间保持打开。
+v7 只是 `./libdfroot.so` 空跑，必然无效。新增 `IpsecExploit.java`：反射调用
+公开 API（编译 SDK 23）建立 UdpEncapsulationSocket / SPI / AES-CBC transform，
+再经 ADB shell 通道按上游真实调用约定执行载荷，输出完整写日志；
+命中 `V2301A / PD2301 / g8c3d0d7851ff` 时优先走这条专属链。
+
+**④ 自动获取必要权限**：`PermBridge` 启动即申请 POST_NOTIFICATIONS，
+一键激活时自动申请忽略电池优化，并自检开发者选项 / ADB 开关 /
+前台服务 / 包可见性，系统不允许自动开的给一键直达设置页。
+**一键闭环**：提权按钮在无通道时自动起前台服务并通过
+`PairCallback` 在配对成功后自动续跑提权，不用回头再点。
+
+**⑤ GitHub 继续查找并合并**
+- `nemoiwkryang/pd2301-dirtyfrag-root`（MIT）：**iQOO Neo8 / PD2301 / V2301A
+  专属归档**，README 明确记载 `5.10.246-gki-g8c3d0d7851ff` 上 root 达成；
+  14 个资产（libdfroot.so、libbootstrap.so、官方 14,120B ko、
+  vivo_coredump shim、exp.c 等）全部内置。
+- `mcxiaochenn/iqooNeo8-V2301A-DirtyFrag`、`DONGDERS/DirtyFalg-vr`、
+  `Yukaneko520/RootMyZ9Turbo` 加入索引（来自 12-14 更新的
+  `fynks/awesome-temporary-root` vivo 页）。
+- `LSPosed/LSPrivilege` 12-07 新增
+  `6.6.98-android15-8-g8bbec8bf8976-ab14106085-4k.conf` 已合入。
+- 合计 **26 个引擎 / 541 profile / 31 ko / 50 可执行 ELF / 108 条机型索引**。
+
+**⑥ UI 重做**：深色渐变顶栏、圆角描边卡片、四步彩色状态点、
+圆角按钮、深色等宽日志区；三页只保留必要控件，不再堆长段说明。
+
+**边界（必须说明）**：上游 bootstrap 从 App 的 device-protected settings
+读取 ksud 路径，而该路径与包名绑定；本 APK 可以完成配对、拿到 shell 通道、
+按真实参数跑页缓存写与 LKM 加载，但 ksud 启动这一步仍依赖本机已有
+自带 `libksud.so` 的 SU 管理器（DirtyFragX / DirtyFrag 官方同样要求）。
+配对码只显示在系统私有窗口，通知栏输入一次是 Android 权限模型要求，
+不是安装或依赖其他 App。内核载荷原封不动来自各上游，本 APK 未自编 exploit。
+
+> v7.0.0（历史）：重做成像月虹提权助手那样的一体化工作台。
 > 内置无线调试（通知栏输入配对码）+ 纯 Java SPAKE2 配对 + TLS ADB shell，
 > **一键获取授权，不需要 Shizuku、不需要电脑、不需要其他 App**。
 

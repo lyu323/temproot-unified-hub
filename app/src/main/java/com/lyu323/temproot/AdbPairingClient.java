@@ -18,9 +18,11 @@ public class AdbPairingClient {
     private final int port;
     private final String code;
     private final AdbKey key;
+    private final int timeoutMs;
 
-    public AdbPairingClient(String host, int port, String code, AdbKey key) {
+    public AdbPairingClient(String host, int port, String code, AdbKey key, int timeoutMs) {
         this.host = host; this.port = port; this.code = code; this.key = key;
+        this.timeoutMs = timeoutMs;
     }
 
     private static class Header {
@@ -29,10 +31,11 @@ public class AdbPairingClient {
 
     public boolean start() throws Exception {
         Socket s = new Socket();
-        s.connect(new java.net.InetSocketAddress(host, port), 8000);
+        s.connect(new java.net.InetSocketAddress(host, port), timeoutMs);
         s.setTcpNoDelay(true);
         SSLSocket ssl = (SSLSocket) key.sslContext().getSocketFactory()
                 .createSocket(s, host, port, true);
+        ssl.setSoTimeout(timeoutMs);
         ssl.startHandshake();
         DataInputStream in = new DataInputStream(ssl.getInputStream());
         DataOutputStream out = new DataOutputStream(ssl.getOutputStream());

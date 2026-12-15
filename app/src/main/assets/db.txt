@@ -100,3 +100,9 @@ Google|Pixel 6 到 11|Root My Pixel|—|CVE-2026-43499|候选|独立 loader，�
 其他|Motorola Edge 60 Pro|—|—|CVE-2026-98260|不支持|竞态赢了但写落在 __ro_after_init 直接 panic
 其他|联发科 MTK 机型|—|—|—|不支持|官方表 0 行；文档说取不到物理地址，解决办法是「先把设备 root 了」
 其他|华为 / 鸿蒙|—|—|—|不支持|无 GKI、无公开 KSU ko、fastboot 裁剪
+vivo|iQOO Neo8 V2301A PD2301|pd2301-dirtyfrag-root|nemoiwkryang/pd2301-dirtyfrag-root|CVE-2026-43284|已实测|专属归档：5.10.246-gki-g8c3d0d7851ff ko + libdfroot.so + vivo_coredump shim，README 明确记载 root 达成
+vivo|iQOO Neo8 V2301A|iqooNeo8-V2301A-DirtyFrag|mcxiaochenn/iqooNeo8-V2301A-DirtyFrag|CVE-2026-43284|已实测|一键 App 版（PYB110 UI），同 KMI 官方 ko
+vivo|vivo iQOO vr.ko 内核|DirtyFalg-vr|DONGDERS/DirtyFalg-vr|CVE-2026-43284|已实测|93★，BTF/boot/OTA 偏移提取，disarm __tracepoint_sys_exit 后 late-load KSU
+vivo|iQOO Z9 Turbo V2352A|RootMyZ9Turbo|Yukaneko520/RootMyZ9Turbo|CVE-2026-98260 + 99491|已实测|预编译 timer/Wacom 二进制，内核 6.1.57/6.1.124/6.1.145
+iQOO|V2301A Neo8|awesome-temporary-root 索引|fynks/awesome-temporary-root|多 CVE|候选|12-14 更新：refresh upstream loader data and add device ports
+通用|索引|LSPrivilege 新增 profile|LSPosed/LSPrivilege|CVE 多|候选|12-07 新增 6.6.98-android15-8-g8bbec8bf8976-ab14106085-4k
