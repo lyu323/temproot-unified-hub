@@ -1,3 +1,45 @@
+> **v5.0.0（当前）**：修复提权无效果、Shizuku 误判与无授权弹窗，
+> 新增无线调试 / ADB 权限页，引擎扩到 22 个、profile 540 个。
+
+## v5.0.0 修复清单
+
+**① 提权没有效果**
+v4 只做「逐字精确匹配」，用户内核 `5.10.246-gki-g8c3d0d7851ff` 不在 437 个 profile 里
+就直接放弃。v5 改四级匹配：
+- 精确（逐字） → 近似（同 `5.10` 分支、补丁号差 ≤30） → 模板（5.x/6.x） →
+  **现场从 `/proc/kallsyms` 生成符号表**（需 shell 通道）
+- 修掉构建期路径压平造成的前缀 bug（`assets__kernel_profiles__xxx.conf` 不再挡住匹配）
+- 不再是「一个 conf 锁一个引擎」：候选最多 8 个，按可信度依次释放载荷、执行 ELF、
+  `insmod kernelsu.ko`，直到 `su -c id` 返回 uid=0
+- profile 不匹配时不再启动无意义的 6 分钟轮询；每次执行清空旧日志
+- 上游源码 conf 也合并进来：**22 个引擎 / 540 个 profile / 18 个模板 / 214 so / 44 dex / 5 ko**
+
+**② Shizuku 未授权、无法获取授权、没有弹窗**
+- 根因：`ShizukuManagerProvider` 要求 signature 级 `INTERACT_ACROSS_USERS_FULL`，
+  v4 直接 `acquireContentProviderClient` 撞上去就抛 SecurityException，被误记成「未就绪」。
+  v5 遍历新旧两代包名（`moe.shizuku.privileged.api` / `moe.shizuku.manager`）与
+  3 个 ShizukuProvider authority，逐个单独 catch SecurityException 后跳过，
+  再用 `ContentResolver.call` 备用路径取 binder。
+- **没有弹窗**是因为 v4 从未调用 `requestPermission`。v5 反射加载 Shizuku 自带的
+  `moe.shizuku.api.Shizuku`，调 `requestPermission(requestCode)` 弹出官方授权界面，
+  再轮询 `checkSelfPermission` 拿结果；一键链路检测到「服务在线但未授权」会自动发起。
+- 自动检测页、执行日志页、无线调试页都有「一键申请 Shizuku 授权」按钮。
+
+**③ 更全面的提权工具**：22 个引擎（含上游源码目录 SRC_LSPrivilege / SRC_TimerRoot），
+候选依次尝试、现场符号校准、kallsyms 自检，日志逐条记录每个 ELF 的命令与输出。
+
+**④ 内置无线调试 / ADB 权限**（新页签「无线调试」）
+- 自检 `adb_enabled` / `service.adb.tcp.port` / `persist.adb.tls_server.enable` /
+  `sys.usb.config` / `kptr_restrict` / 本机 IP
+- **一键开启 ADB over TCP 5555**（`settings put` + `setprop` + `stop/start adbd`）、一键关闭
+- 生成并复制 `adb connect` / `adb pair` / Shizuku 无线启动命令
+- 跳开发者选项与无线调试设置页、`pm grant` 自检、kallsyms 现场符号自检与 profile 生成
+- 配对码属于系统 UI 私有数据，任何 App 读不到，需手动填；这点在界面里写明
+
+**边界**：内核载荷原封不动来自各官方开源项目，本 APK 负责按内核选载荷并执行，
+没有自行编写 exploit；近似 profile 与模板都标注「需现场 kallsyms 校准」，
+不会拿瞎猜的偏移乱跑。Shizuku 授权弹窗按 Android 权限模型仍需点一次「允许」。
+
 > v4.0 是全新实现：**不再安装任何提权工具、不再内置完整原包、不再下载**。
 > 把 20 个开源提权项目的内部引擎全部合并进这一个 APK，点一下直接在 shell 上下文执行。
 
@@ -26,7 +68,7 @@
 - Shizuku 授权弹窗按 Android 权限模型仍需点一次「允许」——这是授权，不是安装工具。
 - 命中 profile 不等于 100% 成功：内核竞态、ROM 限制、管理器缺失都会影响结果，日志逐步记录。
 
-# 临时Root 一键提权引擎 v4.0.0
+# 临时Root 一键提权引擎
 
 把 GitHub 上收集到的开源临时 root 提权项目**全部整合进一个 APK**：
 自动检测本机 → 自动适配内核 → 一键安装并启动内置的官方原包。

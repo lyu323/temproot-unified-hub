@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.lyu323.temproot"
-    android:versionCode="6"
-    android:versionName="4.0.0">
+    android:versionCode="7"
+    android:versionName="5.0.0">
     <uses-sdk android:minSdkVersion="23" android:targetSdkVersion="34" />
     <!-- Android 11+ 包可见性：查所有已安装包，解决「装了 Shizuku 却显示没装」 -->
     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />

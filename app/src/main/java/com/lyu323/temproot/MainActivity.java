@@ -40,7 +40,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * 临时 Root 一键提权引擎 v4.0.0
+ * 临时 Root 一键提权引擎 v5.0.0
  *
  * 把收集到的开源提权项目官方原包全部内置在 assets/loaders/，
  * 自动读取本机内核串与机型，自动匹配该内核对应的 loader，
@@ -51,7 +51,7 @@ import java.util.regex.Pattern;
 public class MainActivity extends Activity {
 
     private static final String[] TABS = {
-            "自动检测", "执行日志", "引擎资产", "面具管理", "项目索引", "环境检测", "风险规则", "关于"
+            "自动检测", "执行日志", "无线调试", "引擎资产", "面具管理", "项目索引", "环境检测", "风险规则", "关于"
     };
     private static final String AUTHORITY = "com.lyu323.temproot.files";
     private static final String ACTION_INSTALL_DONE = "com.lyu323.temproot.INSTALL_DONE";
@@ -188,7 +188,7 @@ public class MainActivity extends Activity {
         title.setTypeface(null, Typeface.BOLD);
         head.addView(title);
         TextView sub = new TextView(this);
-        sub.setText("自动检测 · 自动适配 · 20 个开源引擎全内置 · 不安装任何应用 · v4.0.0");
+        sub.setText("自动检测 · 自动适配 · 22 个引擎全内置 · 无线调试 · 主动授权 · 不装应用 · v5.0.0");
         sub.setTextColor(Color.parseColor("#BBDEFB"));
         sub.setTextSize(12);
         head.addView(sub);
@@ -242,11 +242,12 @@ public class MainActivity extends Activity {
         try {
             if (idx == 0) pageDetect();
             else if (idx == 1) pageExecLog();
-            else if (idx == 2) pageEngines();
-            else if (idx == 3) pageManager();
-            else if (idx == 4) pageIndex();
-            else if (idx == 5) pageEnv();
-            else if (idx == 6) pageRisk();
+            else if (idx == 2) pageAdb();
+            else if (idx == 3) pageEngines();
+            else if (idx == 4) pageManager();
+            else if (idx == 5) pageIndex();
+            else if (idx == 6) pageEnv();
+            else if (idx == 7) pageRisk();
             else pageAbout();
         } catch (Throwable t) {
             page.addView(label("页面加载失败：" + t.getClass().getSimpleName(), 14, C_BAD));
@@ -290,6 +291,16 @@ public class MainActivity extends Activity {
                 + "加载 kernelsu.ko → 每 2 秒轮询 su -c id → 检测 uid=0 自动跳面具。\n"
                 + "全程不再调起系统安装界面、不下载、不安装任何提权工具。", 12, C_TEXT);
         card("Shizuku 状态", shizukuStatus(), 12, C_TEXT);
+        Button reqPerm = button("一键申请 Shizuku 授权（弹出官方弹窗）", C_MAIN);
+        reqPerm.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                if (engine == null) return;
+                engine.requestPermission(null);
+                toast("已发起授权，请在弹窗点「允许」");
+                select(1);
+            }
+        });
+        page.addView(reqPerm);
 
         Button again = button("重新检测并自动适配", C_MAIN);
         again.setOnClickListener(new View.OnClickListener() {
@@ -319,10 +330,19 @@ public class MainActivity extends Activity {
     // ---------- 1 执行日志 ----------
     private void pageExecLog() {
         card("一键执行日志", "点「自动检测」页的一键按钮开始；这里逐步记录每个真实动作，不弹安装界面。", 12, C_SUB);
+        Button rp = button("一键申请 Shizuku 授权", C_MAIN);
+        rp.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                if (engine != null) engine.requestPermission(null);
+                toast("已发起授权");
+            }
+        });
+        page.addView(rp);
         Button b = button("立即执行提权（不安装应用）", C_MAIN);
         b.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) {
                 if (engine == null) return;
+                logs.clear();
                 engine.run(uname, Build.MODEL);
                 toast("已开始执行");
             }
@@ -344,6 +364,107 @@ public class MainActivity extends Activity {
             });
             page.addView(stop);
         }
+    }
+
+    // ---------- 2 无线调试 / ADB 权限 ----------
+    private void pageAdb() {
+        card("内置无线调试与 ADB 权限", "不用电脑也能把 ADB 通道拉起来：状态自检 → 一键开 ADB over TCP → "
+                + "生成 adb pair / connect 命令 → 启动 Shizuku 服务。全部经已有 shell 通道执行。", 13, C_TEXT);
+        final AdbBridge a = engine == null ? null : engine.adb();
+        if (a == null) { page.addView(label("初始化中", 12, C_SUB)); return; }
+
+        String[] st = a.status();
+        card("当前 ADB 状态", join(st, "\n"), 12, C_TEXT);
+        card("执行通道", a.hasShell() ? "✔ 已就绪，可直接执行下列开关命令"
+                : "○ 暂无 shell 通道。先点下面「一键申请 Shizuku 授权」；若 Shizuku 未启动，"
+                  + "先用「开发者选项 → 无线调试」配合下方命令启动。", 12, C_TEXT);
+
+        Button perm = button("一键申请 Shizuku 授权（弹官方弹窗）", C_MAIN);
+        perm.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) { if (engine != null) engine.requestPermission(null); toast("已发起授权"); }
+        });
+        page.addView(perm);
+        page.addView(openButtonCustom("打开开发者选项", new Runnable() {
+            public void run() { a.openDeveloperSettings(); }
+        }));
+        page.addView(openButtonCustom("打开无线调试设置页", new Runnable() {
+            public void run() { a.openWirelessDebug(); }
+        }));
+
+        final int[] port = {5555};
+        Button on = button("一键开启 ADB over TCP 5555", C_MAIN);
+        on.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                boolean ok = a.enableAdbTcp(port[0]);
+                toast(ok ? "已开启，adb connect " + AdbBridge.localIp() + ":" + port[0]
+                        : "已下发命令，但 ROM 可能限制；看「执行日志」");
+                select(1);
+            }
+        });
+        page.addView(on);
+        Button off = button("关闭 ADB over TCP", C_SUB);
+        off.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) { a.disableAdbTcp(); select(1); }
+        });
+        page.addView(off);
+
+        String ip = AdbBridge.localIp();
+        card("配对与连接命令", "复制后可在电脑 adb、Termux 或另一台手机执行：\n"
+                + "· " + AdbBridge.connectCommand(ip, 5555) + "\n"
+                + "· " + AdbBridge.pairCommand(ip, "<配对端口>", "<6位配对码>") + "\n"
+                + "· " + AdbBridge.shizukuStartCommand() + "\n"
+                + "配对码在「开发者选项 → 无线调试 → 使用配对码配对设备」里显示，"
+                + "属于系统 UI 私有数据，任何 App 都读不到，需你手动填。", 12, C_SUB);
+        final String[] cmds = {
+                AdbBridge.connectCommand(ip, 5555),
+                AdbBridge.pairCommand(ip, "<配对端口>", "<6位配对码>"),
+                AdbBridge.shizukuStartCommand()
+        };
+        String[] names = {"复制 adb connect", "复制 adb pair", "复制 Shizuku 无线启动命令"};
+        for (int i = 0; i < cmds.length; i++) {
+            final int k = i;
+            Button b = button(names[i], C_SUB);
+            b.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { copy(cmds[k]); } });
+            page.addView(b);
+        }
+
+        Button grant = button("pm grant 自检（给自己授 QUERY_ALL_PACKAGES）", C_SUB);
+        grant.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                a.pmGrant("android.permission.QUERY_ALL_PACKAGES");
+                select(1);
+            }
+        });
+        page.addView(grant);
+        Button kp = button("kallsyms 现场符号自检", C_MAIN);
+        kp.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                String r = a.kallsymsProbe();
+                addLog("kallsyms 自检：" + r);
+                toast("结果已写入执行日志");
+                select(1);
+            }
+        });
+        page.addView(kp);
+        Button cal = button("现场生成内核符号 profile", C_MAIN);
+        cal.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                String r = a.calibrate(uname);
+                addLog("现场校准：" + r);
+                toast(r.startsWith("已生成") ? "已生成 profile" : "无法校准，看日志");
+                select(1);
+            }
+        });
+        page.addView(cal);
+        card("说明", "ADB over TCP 需要 shell 权限才能开；Shizuku 授权后本页命令直接生效。"
+                + "配对码与 Shizuku 首次启动命令属于 Android 权限模型要求的一次性人工步骤，"
+                + "App 无法代替系统读取。", 12, C_WARN);
+    }
+
+    private Button openButtonCustom(String text, final Runnable r) {
+        Button b = button(text, C_MAIN);
+        b.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { r.run(); } });
+        return b;
     }
 
     // ---------- 2 引擎资产 ----------
@@ -478,9 +599,12 @@ public class MainActivity extends Activity {
     }
 
     private String shizukuStatus() {
-        EngineRunner.ShizukuShell s = EngineRunner.ShizukuShell.create(this);
-        return s.available ? "✔ 已安装且服务在线（" + s.version + "），可直接用作 shell 执行通道"
-                : "○ " + s.reason + "。未启动请在 Shizuku 里点「启动」，并到 应用管理 允许本应用。";
+        if (engine == null) return "初始化中";
+        ShizukuBridge b = engine.shizuku();
+        b.probe();
+        return b.summary() + (b.serviceOnline && !b.granted
+                ? "\n点下面「一键申请 Shizuku 授权」弹出官方界面。"
+                : "");
     }
 
     private Loader findLoader(String file) {
@@ -501,17 +625,17 @@ public class MainActivity extends Activity {
                 {"Stellar", "roro.stellar"},
                 {"MT 管理器", "bin.mt.plus"},
         };
-        EngineRunner.ShizukuShell sh = EngineRunner.ShizukuShell.create(this);
+        ShizukuBridge sb = engine == null ? null : engine.shizuku();
+        if (sb != null) sb.probe();
         for (String[] p : pkgs) {
             boolean ok = installed(p[1]);
             if (p[0].equals("Shizuku")) {
-                kv(p[0], sh.available ? "已安装 ✓ 服务在线 " + sh.version
-                        : (ok ? "已安装，但服务未启动（" + sh.reason + "）" : "未安装（" + sh.reason + "）"));
+                kv(p[0], sb != null ? sb.summary() : (ok ? "已安装" : "未安装"));
             } else kv(p[0], ok ? "已安装 ✓" : "未安装");
         }
-        card("Shizuku 检测说明", "v4.0 已加 <queries> 包可见性声明，并用 "
-                + "PackageInfo + ShizukuProvider binder + pingBinder 三路交叉验证，"
-                + "解决 Android 11+ 上「明明装了却显示没装」。\n当前：" + shizukuStatus(), 12, C_TEXT);
+        card("Shizuku 检测说明", "v5.0 已修 INTERACT_ACROSS_USERS_FULL 误判：遍历新旧两代包名与 "
+                + "ShizukuProvider authority，逐个跳过需跨用户权限的 provider；"
+                + "并主动调 Shizuku.requestPermission 弹出官方授权界面。\n当前：" + shizukuStatus(), 12, C_TEXT);
         int n = 0;
         for (Loader l : loaders) if (l.builtIn && !l.pkg.equals("—") && installed(l.pkg)) n++;
         card("内置工具安装状态", "已装 " + n + " / " + countBuiltIn() + " 个内置 loader。", 13, C_TEXT);
@@ -600,7 +724,7 @@ public class MainActivity extends Activity {
         card("固定签名", "证书 SHA-256 92b1bc98…4422a6（signing/temproot.jks），以后覆盖升级签名不变。", 12, C_SUB);
         card("数据与版本", "索引整理自 awesome-temporary-root 品牌页、各项目 README 与 2026-12-15 公开资料。\n"
                 + "状态只是证据等级，不是保证；跑之前请用完整内核串回上游表复核。\n"
-                + "v4.0.0 · com.lyu323.temproot · 除安装未知应用外无其他权限、不联网、不采集数据。", 12, C_SUB);
+                + "v5.0.0 · com.lyu323.temproot · 除安装未知应用外无其他权限、不联网、不采集数据。", 12, C_SUB);
     }
 
     // ---------- 自动适配核心 ----------
@@ -807,7 +931,7 @@ public class MainActivity extends Activity {
     private void legacyInstall(final Loader l) {
         if (!l.pkg.equals("—") && installed(l.pkg)) {
             toast("已安装，正在自动触发提权");
-            if (bridge != null) { bridge.autoTrigger(l.pkg); bridge.startWatch(); }
+            if (engine != null) { engine.run(uname, Build.MODEL); select(1); }
             else launchByPkg(l.pkg);
             try { select(3); } catch (Throwable ignored) {}
             return;
